@@ -27,7 +27,6 @@ import { chat, parseJsonLoose } from '../shared/llm.ts';
 import { f1Score } from '../shared/score.ts';
 import { chainRunDir } from '../shared/coords.ts';
 import { JUDGE_SYSTEM, JUDGE_PROMPT_VERSION, judgeUser, normalizeVerdict, F1_MATCH_THRESHOLD } from '../shared/judge-core.ts';
-import { officialPrompt, isAbstention, officialLabel, OFFICIAL_SYSTEM, OFFICIAL_PROMPT_VERSION } from '../shared/judge-official-core.ts';
 import type { QaRecord, EArmId } from './qa.ts';
 
 /** QaRecord → 判分输入（status 口径与 HostRecord 对齐：ok 进判分，其余单列）。 */
@@ -73,8 +72,8 @@ async function main(): Promise<void> {
   const armId = argv.arm as EArmId;
   if (!armId) throw new Error('用法：npx tsx lmg/judge-qa.ts --dataset=lme --arm=default [--jobs=4] [--limit=N]');
   const dataset = resolveDataset(argv.dataset);
-  // 官方轨 = LongMemEval 官方模板口径；数据集是否适用由 adapter 声明（judgeTracks）。
-  const officialTrack = getAdapter(dataset).judgeTracks.includes('official');
+  // 官方轨 = 该数据集 adapter 声明的官方判分口径（LLM 模板轨或程序化轨）。
+  const official = getAdapter(dataset).official;
   const cfg = loadChainEnv(dataset);
 
   const baseUrl = benchVar('BENCH_LLM_BASE_URL', '');
@@ -151,25 +150,38 @@ async function main(): Promise<void> {
       v2r = { qid: key, category, status: 'ok', judged: false, verdict: null, reason: `未判：${v2Err ?? ''}`, f1, f1Match: f1 === null ? null : f1 >= F1_MATCH_THRESHOLD, disagree: null, pred, gold: goldLabel, error: v2Err };
     }
 
-    // —— 官方轨（模板 + contains-yes 判读，同 judge-official）；非 lme 数据集单列未判 ——
+    // —— 官方轨（adapter 声明的口径：LLM 模板轨或程序化轨）；未声明数据集单列未判 ——
     let off: OfficialResult;
-    if (!officialTrack) {
-      off = { qid: key, category, verdict: null, judgeRaw: '', pred, gold: goldLabel, error: '官方轨未由该数据集 adapter 声明（judgeTracks）——语义轨为主口径' };
+    if (!official) {
+      off = { qid: key, category, verdict: null, judgeRaw: '', pred, gold: goldLabel, error: '官方轨未由该数据集 adapter 声明（official）——语义轨为主口径' };
       return { v2: v2r, off };
     }
-    const abstention = isAbstention(key, category);
-    const prompt = officialPrompt(category, q.question, goldLabel, pred, abstention);
+    if (official.score && !official.buildPrompt) {
+      // 程序化轨（如 LoCoMo token-F1）：离线零成本，无判分模型调用
+      try {
+        const ok = official.score(q, pred);
+        off = { qid: key, category, verdict: ok ? 'correct' : 'wrong', judgeRaw: 'programmatic', pred, gold: goldLabel };
+      } catch (e) {
+        off = { qid: key, category, verdict: null, judgeRaw: 'programmatic', pred, gold: goldLabel, error: String(e) };
+      }
+      return { v2: v2r, off };
+    }
+    const built = official.buildPrompt?.(q, goldLabel, pred);
+    if (!built || !official.readVerdict) {
+      off = { qid: key, category, verdict: null, judgeRaw: '', pred, gold: goldLabel, error: '官方轨 adapter 未实现 buildPrompt/readVerdict' };
+      return { v2: v2r, off };
+    }
     let resp = '';
     let offErr: string | undefined;
     try {
-      const r = await chat({ baseUrl, apiKey, model, system: OFFICIAL_SYSTEM, user: prompt, timeoutMs, maxTokens: 512 });
+      const r = await chat({ baseUrl, apiKey, model, system: built.system, user: built.user, timeoutMs, maxTokens: 512 });
       resp = r.content;
     } catch (e) {
       offErr = String(e);
     }
     if (!offErr && resp.trim().length === 0) {
       try {
-        const r = await chat({ baseUrl, apiKey, model, system: OFFICIAL_SYSTEM, user: prompt, timeoutMs, maxTokens: 512 });
+        const r = await chat({ baseUrl, apiKey, model, system: built.system, user: built.user, timeoutMs, maxTokens: 512 });
         resp = r.content;
       } catch (e) {
         offErr = String(e);
@@ -177,7 +189,7 @@ async function main(): Promise<void> {
     }
     off = offErr
       ? { qid: key, category, verdict: null, judgeRaw: resp.slice(0, 80), pred, gold: goldLabel, error: offErr }
-      : { qid: key, category, verdict: officialLabel(resp) ? 'correct' : 'wrong', judgeRaw: resp.slice(0, 80), pred, gold: goldLabel };
+      : { qid: key, category, verdict: official.readVerdict(resp) ? 'correct' : 'wrong', judgeRaw: resp.slice(0, 80), pred, gold: goldLabel };
 
     return { v2: v2r, off };
   };
@@ -233,7 +245,7 @@ async function main(): Promise<void> {
   }
   writeFileSync(path.join(armDir, 'judge-official.json'), JSON.stringify({
     kind: 'judge-official' as const, runId, judgedAt, judgeModel: model,
-    promptVersion: OFFICIAL_PROMPT_VERSION,
+    promptVersion: official?.version,
     summary: {
       judged: offJudged.length, correct: offCorrect,
       officialAcc: offJudged.length > 0 ? offCorrect / offJudged.length : null,
@@ -247,9 +259,9 @@ async function main(): Promise<void> {
   const clip = (s: string, n: number): string => s.replace(/\r?\n/g, ' ').slice(0, n) + (s.length > n ? '…' : '');
   const cell = (s: string): string => s.replace(/\|/g, '／');
   const st: string[] = [];
-  st.push(`# judge 样例 — ${runId}（judge ${model} / v2 ${JUDGE_PROMPT_VERSION} + 官方 ${OFFICIAL_PROMPT_VERSION} / ${new Date().toISOString().slice(0, 10)}）`);
+  st.push(`# judge 样例 — ${runId}（judge ${model} / v2 ${JUDGE_PROMPT_VERSION} + 官方 ${official?.version ?? '未声明'} / ${new Date().toISOString().slice(0, 10)}）`);
   st.push('');
-  st.push(`> 双轨 = 语义轨（rubric 盲三元组 + F1 对照）+ LongMemEval 官方轨（分题型宽容模板，contains-yes）；**对外引用以官方轨为主口径**（见 docs/protocol.md「判分」），语义轨为严格对照口径、读数不可与官方轨直比。金标列「（未提及）」= 弃权题（判分豁免）。`);
+  st.push(`> 双轨 = 语义轨（rubric 盲三元组 + F1 对照）+ 官方轨（该数据集 adapter 声明的官方判分口径，版本 ${official?.version ?? '未声明'}）；**对外引用以官方轨为主口径**（见 docs/protocol.md「判分」），语义轨为严格对照口径、读数不可与官方轨直比。金标列「（未提及）」= 弃权题（判分豁免）。`);
   st.push('');
   st.push(`| qid | 题面要点 | 预测 | 金标 | v2 | F1 | 官方 |`);
   st.push(`|---|---|---|---|---|---|---|`);
@@ -272,7 +284,7 @@ async function main(): Promise<void> {
   // 属单列终态——数上它们会让 quota-run 为永远判不了的题空转重试。
   const unjudged = v2Results.filter(r => r.status === 'ok' && !r.judged).length
     // 官方轨不适用（adapter 未声明）时其 verdict 恒 null，属设计而非判分失败
-    + (officialTrack ? offResults.filter(r => r.pred !== null && r.verdict === null).length : 0);
+    + (official ? offResults.filter(r => r.pred !== null && r.verdict === null).length : 0);
   if (unjudged > 0) {
     console.error(`[judge-qa] ${unjudged} 题判分失败（答案在场未判——额度窗中断嫌疑）——退出码 5；额度恢复后重跑同命令即补齐`);
     process.exit(5);

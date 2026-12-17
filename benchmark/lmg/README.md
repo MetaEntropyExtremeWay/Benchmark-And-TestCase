@@ -17,9 +17,9 @@ formation.ts   灌库：每题一 project（/root/bench-<dataset>-<qid>）→ �
 snapshot.ts    库快照 / restore / 全表指纹（shared/，formation 冻结底座 → 每臂前复位）
 qa.ts          答题：每题一个 lmg 宿主进程（pipe 折单行题面 + stdin 应答 ask_user + EOF 收口）；
                臂 = default（原文读面区宽 32）/ deep（深检索 + 显式意图行）
-judge-qa.ts    判分：语义轨（judge-core rubric）+ 官方轨（LongMemEval evaluate_qa 模板）
-               双轨一次跑两份；官方轨适用面由数据集 adapter 声明（judgeTracks——非对话
-               数据集语义轨单轨）；弃权机械判错、超时/进程死不判单列
+judge-qa.ts    判分：语义轨（judge-core rubric）+ 官方轨（adapter 声明的该数据集官方
+               口径：LLM 模板轨或程序化轨）双轨一次跑两份；未声明官方轨的数据集语义轨
+               单轨；弃权机械判错、超时/进程死不判单列
 readout.ts     读数：qa-state + 判分产物 → readout.md（总览 / 分题型 / 错题 / 逐题速览）
 row-time.ts    原文行时刻机制面（--row-time=source：把原文行时刻改回源对话日期——
                时序类题目的公平性开关；命名管道租约保证同库同时只许一轮）

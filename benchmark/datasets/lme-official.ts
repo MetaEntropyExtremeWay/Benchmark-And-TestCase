@@ -1,23 +1,16 @@
 /**
- * 官方判分轨纯面（无 driver、无副作用——可被任意 tsx 入口安全 import）。
- *
- * 从 judge-official.ts 抽出的单一来源：模板、填参、abstention 判定、contains-yes
- * 判读、系统提示词、版本号。模板逐字照抄 LongMemEval 官方 evaluate_qa.py
+ * LongMemEval 官方判分轨（LLM 模板轨）。模板逐字照抄官方 evaluate_qa.py
  * get_anscheck_prompt；判读 = 官方原样 contains-yes——照抄不修（换 judge 模型时
- * 松紧随输出习惯漂移，属已知面）。
- *
- * 抽出的动因：judge-official.ts 是带 main() 的 driver，其 VITEST 守卫只挡测试
- * 面——非 vitest 的 tsx 进程 import 它（如 exo/judge-qa.ts 复用官方轨）会在
- * import 瞬间触发 driver main()。纯面归本件、driver 只留流程（同 judge-core.ts
- * 之于 judge.ts 的既有分层）。
+ * 松紧随输出习惯漂移，属已知面）。曾经住 shared/，官方口径按数据集归位后搬至本件。
  */
+import type { OfficialJudge } from './adapter.ts';
 
-/** 判分提示词版本（进 judge-official.json 与报告读数）。r1：弃权模板句尾问句
+/** 判分口径版本（进 judge-official.json 与报告读数）。r1：弃权模板句尾问句
  *  照官方原文校正（r0 多了 "response" 一词——与官方 evaluate_qa.py 逐字对账发现）；
  *  模板改动 = 判分口径改动，存量重判离线零答题成本。 */
-export const OFFICIAL_PROMPT_VERSION = 'official-evalqa-r1';
+export const LME_OFFICIAL_VERSION = 'official-evalqa-r1';
 
-export const OFFICIAL_SYSTEM = 'You are an impartial judge. Follow the instructions in the prompt exactly.';
+const OFFICIAL_SYSTEM = 'You are an impartial judge. Follow the instructions in the prompt exactly.';
 
 // ---- 官方 prompt 模板（evaluate_qa.py get_anscheck_prompt 逐字照抄）---------------
 
@@ -57,3 +50,15 @@ export function officialPrompt(task: string, question: string, answer: string, r
 export function officialLabel(resp: string): boolean {
   return resp.trim().length > 0 && resp.toLowerCase().includes('yes');
 }
+
+export const lmeOfficial: OfficialJudge = {
+  version: LME_OFFICIAL_VERSION,
+  buildPrompt(q, gold, pred) {
+    const task = q.categoryLabel ?? '';
+    return {
+      system: OFFICIAL_SYSTEM,
+      user: officialPrompt(task, q.question, gold, pred, isAbstention(q.id, task)),
+    };
+  },
+  readVerdict: officialLabel,
+};

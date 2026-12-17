@@ -28,7 +28,7 @@ harness 不锁基准：**数据集 = adapter**（datasets/registry.ts 注册）�
 ```
 
 - **加数据集**：`datasets/` 下建 `<name>.ts` 实现 `DatasetAdapter`（buildPack /
-  questionRecords / hitKey / judgeTracks）+ registry.ts 注册一行——shared/ 零改动。
+  questionRecords / hitKey / official 判分轨）+ registry.ts 注册一行——shared/ 零改动。
 - **形态边界**：mc 直测线吃任意 records（非对话语料走这条线全链）；lmg 链写线走产品
   replay，只消费对话形态（conversations 扩展），这是产品输入形状不是 harness 限制。
 - **键系约定**：对话 adapter（datasets/dialogue.ts）单源——record.key = `<convKey>#<n>`、
@@ -91,12 +91,11 @@ pg_restore → 起实例。全表指纹（逐表 count + 全行 md5，时间衰�
 
 双轨一次跑两份（`lmg/judge-qa.ts`），判分模型钉进产物：
 
-1. **官方轨（对外主口径）**：LongMemEval 官方 `evaluate_qa.py` 五个模板逐字照抄
-   （`shared/judge-official-core.ts`，与官方仓库原文逐字对账），分题型宽容条款
-   （temporal off-by-one 等）+ contains-yes 判读，照抄不修；弃权题（`_abs`）走官方
-   unanswerable 模板。**适用面由数据集 adapter 声明**（lme = official + semantic；
-   locomo 等非 LongMemEval 口径数据集仅语义轨）。对外引用读数一律用此轨——
-   对齐该口径的数据集可与其他 LongMemEval 报告对照。
+1. **官方轨（对外主口径）**：各数据集自己的官方判分口径，由 adapter 的 `official`
+   声明、住在 `datasets/<name>-official.ts`（shared/ 不含数据集专属口径）。两种形态：
+   LLM 模板轨（lme：LongMemEval `evaluate_qa.py` 五模板逐字照抄 + contains-yes 判读）
+   与程序化轨（locomo：官方脚本 token-F1，含 Porter 词干与分题型口径，不走判分模型）。
+   对外引用读数一律用此轨——口径与各官方报告可对照。
 2. **语义轨（严格对照口径）**：自研 rubric「盲三元组」（judge 只见题面 / 金标 / 一份
    匿名预测——不知道答题方与臂，剥掉身份指纹）+ token-F1 ≥ 0.6 机械对照轨
    （`shared/judge-core.ts`）；弃权判错、开放回答按 F1 硬线——比官方轨严得多，读数

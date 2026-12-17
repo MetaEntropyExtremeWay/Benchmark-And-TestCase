@@ -2,7 +2,7 @@
 // abstention 双保险判定 / contains-yes 判读语义（含官方口径的宽松面钉死）。
 // LLM 调用与 driver 主链不在单测面。
 import { describe, it, expect } from 'vitest';
-import { officialPrompt, officialLabel, isAbstention, OFFICIAL_PROMPT_VERSION } from '../shared/judge-official-core.ts';
+import { officialPrompt, officialLabel, isAbstention, LME_OFFICIAL_VERSION } from '../datasets/lme-official.ts';
 
 describe('officialPrompt 模板选择', () => {
   it('single-session-user / single-session-assistant / multi-session 共用基础模板', () => {
@@ -71,5 +71,5 @@ describe('isAbstention 双保险', () => {
 });
 
 it('版本标标识在场（读数声明锚点）', () => {
-  expect(OFFICIAL_PROMPT_VERSION).toBe('official-evalqa-r1');
+  expect(LME_OFFICIAL_VERSION).toBe('official-evalqa-r1');
 });

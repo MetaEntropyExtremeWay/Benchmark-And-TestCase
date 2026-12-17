@@ -89,15 +89,15 @@ function main(): void {
   }
   lines.push('');
 
-  // —— 判分读数（官方轨为主口径——LongMemEval 对标可比；adapter 未声明官方轨的
-  //  数据集不渲染空表，语义轨即主口径）——
-  const officialTrack = getAdapter(dataset).judgeTracks.includes('official');
-  if (!officialTrack) {
-    lines.push(`## 官方轨：未由该数据集 adapter 声明（judgeTracks）——语义轨为主口径`);
+  // —— 判分读数（官方轨为主口径——与该数据集官方口径对标可比；adapter 未声明
+  //  官方轨的数据集不渲染空表，语义轨即主口径）——
+  const official = getAdapter(dataset).official;
+  if (!official) {
+    lines.push(`## 官方轨：未由该数据集 adapter 声明（official）——语义轨为主口径`);
     lines.push('');
   } else if (judgedOff) {
     const s = judgedOff.summary;
-    lines.push(`## 官方轨判分（judge=${judgedOff.judgeModel}）`);
+    lines.push(`## 官方轨判分（judge=${judgedOff.judgeModel} / 口径 ${official.version}）`);
     lines.push('');
     lines.push(`- 判 ${s.judged} / 对 ${s.correct} → **${s.officialAcc === null ? '—' : (s.officialAcc * 100).toFixed(1) + '%'}**（未判单列 ${s.skipped}）`);
     const ct = s.crossTrack;

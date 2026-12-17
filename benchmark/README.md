@@ -14,7 +14,7 @@ datasets/   数据集 adapter（接口定义 / 对话形态公共件 / lme 与 l
             加新数据集在此落文件 + 注册，shared/ 零改动
 data/       gitignored：download.ps1 下载的官方数据集 + extract.ts 产出的运行时题集 pack
 shared/     复用层（零数据集形态词汇）：pack 契约与加载（pack）/ 座标契约单源（coords）
-            / mc HTTP 客户端（mem）/ 判分纯面（judge-core、judge-official-core）
+            / mc HTTP 客户端（mem）/ 语义判分纯面（judge-core）
             / 题面契约（prompt）/ 快照复位（snapshot）/ lmg daemon 起停（daemon）
             / 脚本（download.ps1 / extract.ts / mem-bench-app.ps1）
 lmg/        lmg 产品链驱动：formation（灌库）/ qa（答题）/ judge-qa（判分）/ readout（读数）
@@ -38,8 +38,8 @@ output/     gitignored：运行产物 output/<dataset>/<runId>/
   通用 records（key / date / text 任意记忆条目）与题目的 gold/scope 单元键；对话只是
   adapter 形态之一。**加一个数据集 = `datasets/` 下建 `<name>.ts` 实现 DatasetAdapter
   （照 lme.ts / locomo.ts）+ registry.ts 注册一行，shared/ 零改动**（pack 契约细节见
-  [docs/protocol.md](docs/protocol.md)「题集 pack 契约」）。判分官方轨为 LongMemEval 口径，
-  是否适用由 adapter 声明（judgeTracks）；非对话语料走 mc 直测线全链（lmg 链的产品
+  [docs/protocol.md](docs/protocol.md)「题集 pack 契约」）。判分官方轨为各数据集自己的
+  官方口径（adapter 声明 `official`：LLM 模板轨或程序化轨）；非对话语料走 mc 直测线全链（lmg 链的产品
   replay 只消费对话形态语料——产品边界，不是 harness 限制）。
 - **契约面**：harness 对记忆服务的全部调用收在 `shared/mem.ts`（contexts 建 / doc 批量写 /
   search（min_score / reinforce / clusters 语义参数）/ health / verbatim 批量写 / deep 检索）。

@@ -5,6 +5,7 @@
  */
 import type { Pack, PackRecord } from '../shared/pack.ts';
 import type { DatasetAdapter } from './adapter.ts';
+import { lmeOfficial } from './lme-official.ts';
 import { sessionsToConversations, sessionsToRecords, type DialogueSession } from './dialogue.ts';
 
 interface LmeItem {
@@ -77,7 +78,7 @@ function build(raw: unknown, ids: string[]): Pack {
 export const lmeAdapter: DatasetAdapter = {
   dataset: 'lme',
   rawFile: 'longmemeval_s_cleaned.json',
-  judgeTracks: ['official', 'semantic'],
+  official: lmeOfficial,
   bench: { mcUrl: 'http://127.0.0.1:8081', lmgUrl: 'http://127.0.0.1:8084', chainDb: 'lmg_mem_bench_lme_chain' },
   defaultIdsFile: 'frozen/lme-126.json',
   buildPack: build,

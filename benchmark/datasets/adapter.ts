@@ -9,15 +9,28 @@
 import type { Pack, PackQuestion, PackRecord } from '../shared/pack.ts';
 import type { SearchHit } from '../shared/types.ts';
 
-export type JudgeTrack = 'official' | 'semantic';
+/** 官方轨判分能力（adapter 可选声明）：各数据集自己的官方口径，住在 adapter 侧。
+ *  两种形态二选一（或并存）：LLM 模板轨（如 LongMemEval 分题型 contains-yes 模板）
+ *  给 buildPrompt + readVerdict；程序化轨（如 LoCoMo 的 token-F1 官方脚本）给
+ *  score——不走判分模型，离线零成本重判。 */
+export interface OfficialJudge {
+  /** 判分口径版本（进 judge-official.json 与报告读数） */
+  version: string;
+  /** LLM 轨：构造判分调用；返回 null = 该题不走 LLM 轨 */
+  buildPrompt?(q: PackQuestion, gold: string, pred: string): { system: string; user: string } | null;
+  /** LLM 轨：判读响应 → 对/错 */
+  readVerdict?(resp: string): boolean;
+  /** 程序化轨：直接判分（true/false）；未覆盖题型抛错（fail fast，照官方脚本） */
+  score?(q: PackQuestion, pred: string): boolean;
+}
 
 export interface DatasetAdapter {
   dataset: string;
   /** 原始数据文件名（download.ps1 落 data/；extract.ts 读） */
   rawFile: string;
-  /** 判分轨支持面：'official' = 官方模板口径（LongMemEval 模板，仅题型对齐该口径的
-   *  数据集声明）；'semantic' = 通用语义 rubric 判（任意数据集可用）。 */
-  judgeTracks: JudgeTrack[];
+  /** 官方轨实现（该数据集的官方判分口径）；未声明 = 只出语义轨（通用 rubric，
+   *  任意数据集可用）。 */
+  official?: OfficialJudge;
   /** 该数据集 bench 实例的规范坐标（mc 直测线 / lmg 链线 URL 与链线库名）——
    *  config.ts 的缺省坐标与跨域硬门从这里派生，加数据集不再改 shared/；
    *  与 mem-bench-app.ps1 的端口表保持一致（ps1 无法 import TS，靠注释互指）。 */

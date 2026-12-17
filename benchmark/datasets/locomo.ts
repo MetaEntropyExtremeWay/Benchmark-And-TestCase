@@ -6,6 +6,7 @@
  */
 import type { Pack, PackConversation } from '../shared/pack.ts';
 import type { DatasetAdapter } from './adapter.ts';
+import { locomoOfficial } from './locomo-official.ts';
 import { sessionsToRecords, type DialogueSession } from './dialogue.ts';
 
 interface LocomoTurn {
@@ -135,7 +136,7 @@ function build(raw: unknown, ids: string[]): Pack {
 export const locomoAdapter: DatasetAdapter = {
   dataset: 'locomo',
   rawFile: 'locomo10.json',
-  judgeTracks: ['semantic'], // 官方轨 = LongMemEval 分题型模板，LoCoMo 类别不适用；语义轨通用
+  official: locomoOfficial, // 官方轨 = LoCoMo 官方脚本 token-F1 口径（程序化，不走判分模型）
   bench: { mcUrl: 'http://127.0.0.1:8082', lmgUrl: 'http://127.0.0.1:8085', chainDb: 'lmg_mem_bench_locomo_chain' },
   buildPack: build,
   questionRecords(q, records) {
