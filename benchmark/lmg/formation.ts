@@ -16,10 +16,8 @@
  * 「金标不进题面」由题面构造面保证（basePrompt 只含问句/hint/格式行）。
  * goldIncluded 计入 manifest，=0 的题读数无效。
  *
- * ts 注入（无条件）：题面行带源会话日期（毫秒）→ verbatim 行源时间戳。时间基准
- * 定型为「数据集时钟」：入库与答题同在源会话日期轴上，相对时间题（"一年前"）才
- * 不失真；接受混钟面（晋升条目 created_at 恒为灌库时刻 wall-clock）——freshness
- * 读数按源时钟属更真实的严苛设定。
+ * 时间基准 = 数据集时钟：题面行带源会话日期（毫秒）→ verbatim 行源时间戳，与
+ * 题面 questionDate 同轴（relative-time 推理不失真）。
  *
  * 排空与收口：outbox/verbatim 队列排空（health）+ 收尾事件全落定（closeout_event
  * 无 pending/claimed，经 psql 计数——库级排空判据无产品读面）+ unevaluated-sessions
@@ -381,7 +379,7 @@ async function main(): Promise<void> {
   if (missing.length > 0) throw new Error(`清单里 ${missing.length} 题不在抽样池：${missing.slice(0, 5).join(', ')}`);
   const picked = (limitQ ? idList.slice(0, limitQ) : idList).map(id => byId.get(id)!);
   assertProjectUnique(picked);
-  log(`题集：${picked.length} 题（ts=source 无条件，verify=${verify}，skip-replay=${skipReplay}）`);
+  log(`题集：${picked.length} 题（verify=${verify}，skip-replay=${skipReplay}）`);
 
   // —— 健康门：链线 mem 实例必须在跑（规范坐标跨域门在 config 内拦错库）——
   const mem = new MemClient({ baseUrl: cfg.memUrl });

@@ -17,7 +17,7 @@ shared/     复用层（零数据集形态词汇）：pack 契约与加载（pac
             / mc HTTP 客户端（mem）/ 语义判分纯面（judge-core）
             / 题面契约（prompt）/ 快照复位（snapshot）/ lmg daemon 起停（daemon）
             / 脚本（download.ps1 / extract.ts / mem-bench-app.ps1）
-lmg/        lmg 产品链驱动：formation（灌库，行时刻无条件 = 源会话日期）/ qa（答题）
+lmg/        lmg 产品链驱动：formation（灌库）/ qa（答题）
             / judge-qa（判分）/ readout（读数）
 mc/         mc 检索直测线：prepare（直灌 + 串台验收）/ ingest（records → ops）/
             recall（recall@k）/ clean（域内清场 + 库指纹）

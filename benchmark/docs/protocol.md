@@ -72,9 +72,9 @@ FINAL_ANSWER: <your answer>
 - 几何：每题一 project `/root/bench-<dataset>-<qid>`（一题一「用户」记忆域，跨题零串台）→ 源会话
   按时序各一 session 子节点。座标公式单源 `shared/coords.ts`，灌库侧与答题侧必须算出
   同一字符串。
-- **ts policy**：无条件注入源会话日期——verbatim 行时刻 = 源数据时间戳（数据集时钟），
-  与各官方口径一致，时序类题目（"一年前"）不失真；无开关。已知混钟面：晋升条目
-  created_at 恒为灌库 wall-clock——freshness 读数按源时钟属更真实的严苛设定，照读。
+- **时间基准**：数据集时钟——verbatim 行时刻 = 源会话日期，题面带 questionDate
+  （数据集问题自带时间时透传）。晋升条目 created_at 恒为灌库 wall-clock，freshness
+  读数按源时钟算（已知面，照读）。
 - 排空判据（库级）：outbox / verbatim 队列 pending=0 + 收尾事件全落定 + unevaluated
   清空 + 条目向量全落定（向量没落定的行检索读不到，快照带 pending 行会被 restore 后的
   embed 轮询续写——所以排空是快照的前置）。
