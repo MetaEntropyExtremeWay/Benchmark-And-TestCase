@@ -62,7 +62,7 @@ export async function ensureChainDaemon(
       throw new Error(`端口 ${port} 被 daemon 以外的服务占用——释放端口或设 BENCH_LMG_DAEMON_PORT`);
     }
     log(`heal：关停陈旧 daemon（pid ${existing.pid}）——worker 态不可考古，重启保确定`);
-    if (!(await shutdownB2Daemon(port))) {
+    if (!(await shutdownChainDaemon(port))) {
       throw new Error(`陈旧 daemon :${port} 关不掉——手动 POST /shutdown 或杀 pid ${existing.pid}`);
     }
   }
@@ -102,7 +102,7 @@ export async function ensureChainDaemon(
     await sleep(400);
   }
   if (!(health?.app === 'lmg-daemon' && health.ready)) {
-    await shutdownB2Daemon(port);
+    await shutdownChainDaemon(port);
     child.kill();
     throw new Error(`daemon 40s 未就绪：${stderr.join('').slice(-1500)}`);
   }
