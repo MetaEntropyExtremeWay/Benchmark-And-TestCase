@@ -20,7 +20,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from '../shared/args.ts';
-import { loadChainEnv, benchVar } from '../shared/config.ts';
+import { loadChainEnv, benchVar, resolveDataset } from '../shared/config.ts';
 import { loadPack, type PackQuestion } from '../shared/pack.ts';
 import { getAdapter } from '../datasets/registry.ts';
 import { chat, parseJsonLoose } from '../shared/llm.ts';
@@ -72,7 +72,7 @@ async function main(): Promise<void> {
   const argv = parseArgs(process.argv.slice(2));
   const armId = argv.arm as EArmId;
   if (!armId) throw new Error('用法：npx tsx lmg/judge-qa.ts --dataset=lme --arm=default [--jobs=4] [--limit=N]');
-  const dataset = argv.dataset === 'locomo' ? 'locomo' as const : 'lme' as const;
+  const dataset = resolveDataset(argv.dataset);
   // 官方轨 = LongMemEval 官方模板口径；数据集是否适用由 adapter 声明（judgeTracks）。
   const officialTrack = getAdapter(dataset).judgeTracks.includes('official');
   const cfg = loadChainEnv(dataset);
@@ -99,9 +99,10 @@ async function main(): Promise<void> {
     const input = qaRecordToInput(rec);
     const q = qMap.get(key)!;
     const category = q.categoryLabel ?? '?';
-    const gold = q.goldAnswer ?? null;
-    if (gold === null) throw new Error(`${key} 金标缺失——LME 不该出现（数据集面问题，fail fast）`);
-    const goldLabel = String(gold);
+    // pack 契约：goldAnswer null = 弃权 / 对抗类题——判分按「未提及」豁免
+    // （judge-core 规则：预测承认不知道 = 对，给出具体事实 = 错），不依赖具体数据集的题型名。
+    const advExempt = q.goldAnswer === null;
+    const goldLabel = q.goldAnswer ?? '未提及';
 
     if (input.status !== 'ok') {
       const reason = `run 状态 ${input.status}（${input.status === 'timeout' ? '超时杀树' : '进程死/无收口'}），不判（单列流程问题）`;
@@ -130,11 +131,13 @@ async function main(): Promise<void> {
         const verdict = normalizeVerdict(out.verdict);
         const reason = typeof out.reason === 'string' ? out.reason : String(out.reason ?? '');
         if (verdict !== null) {
-          const f1 = f1Score(pred, goldLabel);
-          const f1Match = f1 >= F1_MATCH_THRESHOLD;
+          // 对抗豁免题（金标 null→「未提及」）不进 F1 对照：预测是「不知道」类表述，
+          // 与「未提及」四字做词面 F1 只产 disagree 噪音读数。
+          const f1 = advExempt ? null : f1Score(pred, goldLabel);
+          const f1Match = f1 === null ? null : f1 >= F1_MATCH_THRESHOLD;
           v2r = {
             qid: key, category, status: 'ok', judged: true, verdict, reason, f1, f1Match,
-            disagree: verdict === 'correct' !== f1Match, pred, gold: goldLabel,
+            disagree: f1Match === null ? null : verdict === 'correct' !== f1Match, pred, gold: goldLabel,
           };
           break;
         }
@@ -144,14 +147,14 @@ async function main(): Promise<void> {
       }
     }
     if (!v2r) {
-      const f1 = f1Score(pred, goldLabel);
-      v2r = { qid: key, category, status: 'ok', judged: false, verdict: null, reason: `未判：${v2Err ?? ''}`, f1, f1Match: f1 >= F1_MATCH_THRESHOLD, disagree: null, pred, gold: goldLabel, error: v2Err };
+      const f1 = advExempt ? null : f1Score(pred, goldLabel);
+      v2r = { qid: key, category, status: 'ok', judged: false, verdict: null, reason: `未判：${v2Err ?? ''}`, f1, f1Match: f1 === null ? null : f1 >= F1_MATCH_THRESHOLD, disagree: null, pred, gold: goldLabel, error: v2Err };
     }
 
     // —— 官方轨（模板 + contains-yes 判读，同 judge-official）；非 lme 数据集单列未判 ——
     let off: OfficialResult;
     if (!officialTrack) {
-      off = { qid: key, category, verdict: null, judgeRaw: '', pred, gold: goldLabel, error: '官方轨仅 lme 数据集（LongMemEval 官方模板口径）' };
+      off = { qid: key, category, verdict: null, judgeRaw: '', pred, gold: goldLabel, error: '官方轨未由该数据集 adapter 声明（judgeTracks）——语义轨为主口径' };
       return { v2: v2r, off };
     }
     const abstention = isAbstention(key, category);
@@ -268,7 +271,8 @@ async function main(): Promise<void> {
   // 只数「答案在场但未判」＝额度/判分失败（可重试补齐）；超时/进程死题 answer 本就缺席，
   // 属单列终态——数上它们会让 quota-run 为永远判不了的题空转重试。
   const unjudged = v2Results.filter(r => r.status === 'ok' && !r.judged).length
-    + offResults.filter(r => r.pred !== null && r.verdict === null).length;
+    // 官方轨不适用（adapter 未声明）时其 verdict 恒 null，属设计而非判分失败
+    + (officialTrack ? offResults.filter(r => r.pred !== null && r.verdict === null).length : 0);
   if (unjudged > 0) {
     console.error(`[judge-qa] ${unjudged} 题判分失败（答案在场未判——额度窗中断嫌疑）——退出码 5；额度恢复后重跑同命令即补齐`);
     process.exit(5);

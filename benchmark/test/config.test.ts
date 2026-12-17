@@ -5,7 +5,25 @@
  * 只测纯函数：loadHarnessEnv 含文件读，不在单测面。
  */
 import { describe, expect, it } from 'vitest';
-import { assertMemUrl, CANONICAL_MC_MEM_URL } from '../shared/config.ts';
+import { assertMemUrl, CANONICAL_MC_MEM_URL, CANONICAL_LMG_MEM_URL, CHAIN_DB_NAME, resolveDataset } from '../shared/config.ts';
+import { listAdapters } from '../datasets/registry.ts';
+
+describe('数据集清单单源（registry 派生）', () => {
+  it('规范坐标表覆盖全部注册 adapter（加数据集不改 shared 的判据）', () => {
+    for (const a of listAdapters()) {
+      expect(CANONICAL_MC_MEM_URL[a.dataset]).toBe(a.bench.mcUrl);
+      expect(CANONICAL_LMG_MEM_URL[a.dataset]).toBe(a.bench.lmgUrl);
+      expect(CHAIN_DB_NAME[a.dataset]).toBe(a.bench.chainDb);
+    }
+  });
+
+  it('resolveDataset：注册名放行，缺参/未知名报错带可用值', () => {
+    expect(resolveDataset('lme')).toBe('lme');
+    expect(resolveDataset('locomo')).toBe('locomo');
+    expect(() => resolveDataset(undefined)).toThrow(/缺 --dataset/);
+    expect(() => resolveDataset('nope')).toThrow(/未知数据集/);
+  });
+});
 
 describe('CANONICAL_MC_MEM_URL 规范坐标（mc 直测线）', () => {
   it('两数据集各占一个端口（撞端口是硬门的判据）', () => {

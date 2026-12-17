@@ -20,6 +20,8 @@
 # Per-line/per-dataset coordinates (bench products live in benchmark/output/<dataset>/):
 #     mc  line: lme -> port 8081, db lmg_mem_bench_lme      | locomo -> 8082, lmg_mem_bench_locomo
 #     lmg line: lme -> port 8084, db lmg_mem_bench_lme_chain | locomo -> 8085, lmg_mem_bench_locomo_chain
+# TS-side single source of truth = each dataset adapter's bench field (datasets/*.ts,
+# registry-listed) - keep this table in sync when adding a dataset (ps1 cannot import TS).
 # (do NOT pin one dataset's URL in benchmark/.env - config.ts hard-errors on cross-
 #  dataset canonical ports, and with no env pin at all the harness defaults to
 #  the dataset's own canonical coordinate.)

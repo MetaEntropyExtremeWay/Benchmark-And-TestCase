@@ -19,7 +19,7 @@ import { getAdapter } from '../datasets/registry.ts';
 import { buildOps } from './ingest.ts';
 import { MemClient } from '../shared/mem.ts';
 import { retryOnTransientLock } from '../shared/retry.ts';
-import { loadHarnessEnv } from '../shared/config.ts';
+import { loadHarnessEnv, resolveDataset } from '../shared/config.ts';
 import { parseArgs } from '../shared/args.ts';
 import { armCwd, runDirFor, contextIdForCwd } from '../shared/coords.ts';
 
@@ -55,11 +55,11 @@ interface PrepareManifest {
 
 async function main(): Promise<void> {
   const argv = parseArgs(process.argv.slice(2));
-  const dataset = argv.dataset === 'locomo' ? 'locomo' : 'lme';
+  const dataset = resolveDataset(argv.dataset);
   const adapter = getAdapter(dataset);
   const limit = argv.limit ? Math.max(1, Number(argv.limit) || 1) : null;
   const runId = argv.run ?? `mc-prepare-${new Date().toISOString().slice(0, 10)}`;
-  const env = loadHarnessEnv(dataset as 'lme' | 'locomo');
+  const env = loadHarnessEnv(dataset);
   const skipIngest = argv['skip-ingest'] === 'true';
   const types = argv.types ? argv.types.split(',').map(s => s.trim()).filter(Boolean) : null;
 

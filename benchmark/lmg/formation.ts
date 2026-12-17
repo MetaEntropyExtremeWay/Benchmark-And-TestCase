@@ -45,10 +45,11 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from '../shared/args.ts';
-import { benchRoot, lmgRoot, loadChainEnv, pgBinDir, PG_CONN } from '../shared/config.ts';
+import { benchRoot, lmgRoot, loadChainEnv, pgBinDir, PG_CONN, resolveDataset } from '../shared/config.ts';
 import { isProcessEntry } from '../shared/entry.ts';
 import { loadPack, type PackConversation, type PackQuestion } from '../shared/pack.ts';
 import { conversationsByDate, conversationsInScope } from '../datasets/dialogue.ts';
+import { getAdapter } from '../datasets/registry.ts';
 import { MemClient, sleep } from '../shared/mem.ts';
 import { benchProjectId, benchFormationSession, chainRunDir } from '../shared/coords.ts';
 import { retryOnTransientLock } from '../shared/retry.ts';
@@ -357,7 +358,7 @@ async function verifyQuestion(mem: MemClient, q: PackQuestion, slots: FormationS
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
-  const dataset = args.dataset === 'locomo' ? 'locomo' as const : 'lme' as const;
+  const dataset = resolveDataset(args.dataset);
   const jobs = Math.max(1, Number(args.jobs || 2));
   const limitQ = args['limit-q'] ? Number(args['limit-q']) : undefined;
   const limitS = args['limit-s'] ? Number(args['limit-s']) : undefined;
@@ -369,14 +370,13 @@ async function main(): Promise<void> {
   const clock = () => { const d = new Date(); const p2 = (n: number) => String(n).padStart(2, '0'); return `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
   const log = (msg: string) => console.log(`[chain-form ${clock()}] ${msg}`);
 
-  // —— 题面：frozen 清单 ∩ pack（lme 缺省清单 = frozen/lme-126.json；locomo 缺省全量）——
+  // —— 题面：清单 ∩ pack（缺省清单文件由 adapter 声明 defaultIdsFile；未声明 = pack 全量）——
   const ds = loadPack(cfg.dataDir, dataset);
   const byId = new Map(ds.questions.map(q => [q.id, q]));
-  const idList: string[] = args.ids
-    ? (JSON.parse(readFileSync(args.ids, 'utf8')) as { questionIds?: string[] }).questionIds ?? []
-    : dataset === 'lme'
-      ? (JSON.parse(readFileSync(path.join(benchRoot, 'frozen', 'lme-126.json'), 'utf8')) as { questionIds: string[] }).questionIds ?? []
-      : ds.questions.map(q => q.id);
+  const defaultIdsFile = getAdapter(dataset).defaultIdsFile;
+  const idList: string[] = args.ids ?? defaultIdsFile
+    ? (JSON.parse(readFileSync(String(args.ids ?? path.join(benchRoot, defaultIdsFile!)), 'utf8')) as { questionIds?: string[] }).questionIds ?? []
+    : ds.questions.map(q => q.id);
   if (idList.length === 0) throw new Error('题集清单为空');
   const missing = idList.filter(id => !byId.has(id));
   if (missing.length > 0) throw new Error(`清单里 ${missing.length} 题不在抽样池：${missing.slice(0, 5).join(', ')}`);
@@ -399,7 +399,9 @@ async function main(): Promise<void> {
   if (!ds.conversations || ds.conversations.length === 0) throw new Error(`pack 无 conversations（对话扩展字段）——formation 的写链（产品 replay）只消费对话形态语料；非对话语料走 mc 直测线（prepare 全链）`);
   const plans = picked.map(q => ({ q, ...formationSlots(q, ds.conversations, limitS) }));
   const allSlots = plans.flatMap(p => p.slots);
-  const goldMissing = plans.filter(p => p.goldIncluded === 0).length;
+  // 金标零在库只对声明了金标单元的题算缺陷（goldKeys 空数组 = 数据集未标证据——
+  // 题目可答、只是无从做证据级对账，读数仍有效，不计入）
+  const goldMissing = plans.filter(p => p.q.goldKeys.length > 0 && p.goldIncluded === 0).length;
   const goldTotal = plans.reduce((a, p) => a + p.goldIncluded, 0);
   log(`槽位：${allSlots.length} 对话位 / ${plans.length} 题（金标在库 ${goldTotal} 对话位${goldMissing > 0 ? `；⚠ ${goldMissing} 题金标零在库——读数无效` : ''}，jobs=${jobs}${limitQ ? `，冒烟 limit-q=${limitQ} limit-s=${limitS}` : ''}）`);
   if (goldMissing > 0 && !limitS) {
@@ -519,7 +521,7 @@ async function main(): Promise<void> {
     runId: RUN_ID,
     dataset,
     driver: path.relative(benchRoot, fileURLToPath(import.meta.url)),
-    idsFile: args.ids ?? (dataset === 'lme' ? 'frozen/lme-126.json（缺省）' : '（pack 全量）'),
+    idsFile: args.ids ?? defaultIdsFile ?? '（pack 全量）',
     jobs,
     tsMode,
     slots: allSlots.length,

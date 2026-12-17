@@ -13,14 +13,14 @@ import { writeFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from '../args.ts';
-import { benchRoot } from '../config.ts';
+import { benchRoot, resolveDataset } from '../config.ts';
 import { packFile } from '../pack.ts';
 import { getAdapter, listAdapters } from '../../datasets/registry.ts';
 import { isProcessEntry } from '../entry.ts';
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
-  const dataset = args.dataset ?? 'lme';
+  const dataset = resolveDataset(args.dataset);
   const adapter = getAdapter(dataset);
   const outFile = args.out ?? path.join(benchRoot, 'data', packFile(dataset));
   const rawPath = path.join(benchRoot, 'data', adapter.rawFile);

@@ -8,7 +8,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from '../shared/args.ts';
-import { loadChainEnv } from '../shared/config.ts';
+import { loadChainEnv, resolveDataset } from '../shared/config.ts';
+import { getAdapter } from '../datasets/registry.ts';
 import { loadPack } from '../shared/pack.ts';
 import { chainRunDir } from '../shared/coords.ts';
 import type { QaRecord } from './qa.ts';
@@ -54,7 +55,7 @@ function trunc(s: string | null, n: number): string {
 
 function main(): void {
   const args = parseArgs(process.argv.slice(2));
-  const dataset: 'lme' = 'lme';
+  const dataset = resolveDataset(args.dataset);
   const armId = args.arm ?? 'default';
   const tag = args.tag ? String(args.tag) : undefined;
   const cfg = loadChainEnv(dataset);
@@ -88,8 +89,13 @@ function main(): void {
   }
   lines.push('');
 
-  // —— 判分读数（官方轨为主口径——LongMemEval 对标可比）——
-  if (judgedOff) {
+  // —— 判分读数（官方轨为主口径——LongMemEval 对标可比；adapter 未声明官方轨的
+  //  数据集不渲染空表，语义轨即主口径）——
+  const officialTrack = getAdapter(dataset).judgeTracks.includes('official');
+  if (!officialTrack) {
+    lines.push(`## 官方轨：未由该数据集 adapter 声明（judgeTracks）——语义轨为主口径`);
+    lines.push('');
+  } else if (judgedOff) {
     const s = judgedOff.summary;
     lines.push(`## 官方轨判分（judge=${judgedOff.judgeModel}）`);
     lines.push('');
@@ -132,7 +138,53 @@ function main(): void {
     lines.push('');
     lines.push(`- 判 ${s.judged} / 对 ${s.correct} → ${s.judgeAcc === null ? '—' : (s.judgeAcc * 100).toFixed(1) + '%'}（未判单列 ${s.skipped}）`);
     lines.push('');
+    // 分题型表（官方轨已有同款表；LoCoMo 等语义-only 数据集在这里出题型读数）
+    const v2ByCat = new Map<string, { n: number; ok: number }>();
+    for (const r of judged.results) {
+      if (r.verdict === null) continue;
+      const b = v2ByCat.get(r.category) ?? { n: 0, ok: 0 };
+      b.n++;
+      if (r.verdict === 'correct') b.ok++;
+      v2ByCat.set(r.category, b);
+    }
+    lines.push('| 题型（语义轨） | 已判 | 对 | 正确率 |');
+    lines.push('|---|---|---|---|');
+    for (const [cat, b] of [...v2ByCat.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      lines.push(`| ${cat} | ${b.n} | ${b.ok} | ${((b.ok / b.n) * 100).toFixed(1)}% |`);
+    }
+    lines.push('');
   }
+
+  // —— 按组读数（adapter 在 question.meta.group 声明分组键——如对话组；harness 不猜
+  //  qid 形状。verdict 官方轨优先、无官方轨用语义轨。仅当真分组时渲染。）——
+  {
+    const groupById = new Map(ds.questions.map(q => [q.id, String(q.meta?.group ?? '')]));
+    const hasGroup = [...groupById.values()].some(g => g !== '');
+    const verdictOf = (qid: string): 'correct' | 'wrong' | null =>
+      offByQid?.get(qid)?.verdict ?? v2ByQid?.get(qid)?.verdict ?? null;
+    if (hasGroup) {
+      const groups = new Map<string, { n: number; ok: number }>();
+      for (const [qid] of entries) {
+        const g = groupById.get(qid) ?? '';
+        if (g === '') continue;
+        const b = groups.get(g) ?? { n: 0, ok: 0 };
+        b.n++;
+        if (verdictOf(qid) === 'correct') b.ok++;
+        groups.set(g, b);
+      }
+      if (groups.size > 0) {
+        lines.push('## 按组（adapter 声明的 meta.group）');
+        lines.push('');
+        lines.push('| 组 | 已判 | 对 | 正确率 |');
+        lines.push('|---|---|---|---|');
+        for (const [g, b] of [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+          lines.push(`| ${g} | ${b.n} | ${b.ok} | ${((b.ok / b.n) * 100).toFixed(1)}% |`);
+        }
+        lines.push('');
+      }
+    }
+  }
+
   const unanswered = entries.filter(([, r]) => r.answer === null);
   if (unanswered.length > 0) {
     lines.push(`## 无答案题（${unanswered.length} 题）`);

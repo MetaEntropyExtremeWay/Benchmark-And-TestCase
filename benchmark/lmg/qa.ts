@@ -41,7 +41,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from '../shared/args.ts';
-import { benchRoot, lmgRoot, loadChainEnv } from '../shared/config.ts';
+import { benchRoot, lmgRoot, loadChainEnv, resolveDataset } from '../shared/config.ts';
+import { getAdapter } from '../datasets/registry.ts';
 import { loadPack } from '../shared/pack.ts';
 import { MemClient } from '../shared/mem.ts';
 import { benchProjectId, qaSession, chainRunDir } from '../shared/coords.ts';
@@ -248,7 +249,7 @@ async function answerOne(
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
-  const dataset = args.dataset === 'locomo' ? 'locomo' as const : 'lme' as const;
+  const dataset = resolveDataset(args.dataset);
   const armId = (args.arm ?? 'default') as EArmId;
   const armDef = E_ARMS[armId];
   if (!armDef) throw new Error(`未知臂 ${args.arm}（default / deep）`);
@@ -263,14 +264,13 @@ async function main(): Promise<void> {
   const clock = () => { const d = new Date(); const p2 = (n: number) => String(n).padStart(2, '0'); return `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
   const log = (msg: string) => console.log(`[chain-qa ${clock()}] ${msg}`);
 
-  // —— 题面：frozen 清单 ∩ pack（lme 缺省清单 = frozen/lme-126.json；locomo 缺省全量）——
+  // —— 题面：清单 ∩ pack（缺省清单文件由 adapter 声明 defaultIdsFile；未声明 = pack 全量）——
   const ds = loadPack(cfg.dataDir, dataset);
   const byId = new Map(ds.questions.map(q => [q.id, q]));
-  const idList: string[] = args.ids
-    ? (JSON.parse(readFileSync(args.ids, 'utf8')) as { questionIds?: string[] }).questionIds ?? []
-    : dataset === 'lme'
-      ? (JSON.parse(readFileSync(path.join(benchRoot, 'frozen', 'lme-126.json'), 'utf8')) as { questionIds: string[] }).questionIds ?? []
-      : ds.questions.map(q => q.id);
+  const defaultIdsFile = getAdapter(dataset).defaultIdsFile;
+  const idList: string[] = args.ids ?? defaultIdsFile
+    ? (JSON.parse(readFileSync(String(args.ids ?? path.join(benchRoot, defaultIdsFile!)), 'utf8')) as { questionIds?: string[] }).questionIds ?? []
+    : ds.questions.map(q => q.id);
   const picked = (limit ? idList.slice(0, limit) : idList).map(id => byId.get(id)!).filter(Boolean);
   if (picked.length === 0) throw new Error('题集为空（清单与数据池不交？）');
   log(`臂 ${armId}${tag ? `（tag=${tag}）` : ''}：${picked.length} 题（jobs=${jobs}，timeout=${Math.round(timeoutMs / 1000)}s）`);

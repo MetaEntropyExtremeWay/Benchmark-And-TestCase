@@ -35,6 +35,10 @@ function loadEnvFile(): Record<string, string> {
 
 const fileEnv = loadEnvFile();
 
+// 数据集清单单源 = datasets/registry.ts：adapter 各自声明 bench 规范坐标，
+// config 从注册表派生坐标表与校验——加数据集只动 datasets/（adapter + 注册行）。
+import { getAdapter, listAdapters } from '../datasets/registry.ts';
+
 function get(name: string, fallback: string): string {
   const v = process.env[name] ?? fileEnv[name];
   return v && v.length > 0 ? v : fallback;
@@ -45,26 +49,31 @@ function getInt(name: string, fallback: number): number {
   return Number.isFinite(v) && v > 0 ? Math.floor(v) : fallback;
 }
 
+/** --dataset 解析（必填）：注册表校验 + 报错列出可用值。 */
+export function resolveDataset(name: unknown): string {
+  const d = typeof name === 'string' && name.length > 0 ? name : '';
+  if (d === '') {
+    throw new Error(`缺 --dataset=<name>（已注册：${listAdapters().map(a => a.dataset).join(', ')}）`);
+  }
+  getAdapter(d); // 未知名：报错带可用值与接法
+  return d;
+}
+
 /** mc 直测线分数据集 bench 实例规范坐标（跨域硬门判据 + 免配置缺省，
- *  与 mem-bench-app.ps1 的端口表同源）。 */
-export const CANONICAL_MC_MEM_URL: Record<'lme' | 'locomo', string> = {
-  lme: 'http://127.0.0.1:8081',
-  locomo: 'http://127.0.0.1:8082',
-};
+ *  与 mem-bench-app.ps1 的端口表同源——adapter.bench 声明，registry 派生）。 */
+export const CANONICAL_MC_MEM_URL: Record<string, string> =
+  Object.fromEntries(listAdapters().map(a => [a.dataset, a.bench.mcUrl]));
 
-export type BenchDataset = keyof typeof CANONICAL_MC_MEM_URL;
+/** 数据集名（任意注册在案的数据集；合法性由 registry 校验）。 */
+export type BenchDataset = string;
 
-/** lmg 链线分数据集 bench 实例规范坐标（8084/8085），与 mc 线两实例互不混用。 */
-export const CANONICAL_LMG_MEM_URL: Record<'lme' | 'locomo', string> = {
-  lme: 'http://127.0.0.1:8084',
-  locomo: 'http://127.0.0.1:8085',
-};
+/** lmg 链线分数据集 bench 实例规范坐标，与 mc 线实例互不混用。 */
+export const CANONICAL_LMG_MEM_URL: Record<string, string> =
+  Object.fromEntries(listAdapters().map(a => [a.dataset, a.bench.lmgUrl]));
 
 /** lmg 链线库名（与 mem-bench-app.ps1 / 快照脚本同源；_chain 后缀 = 链线专用库判据）。 */
-export const CHAIN_DB_NAME: Record<'lme' | 'locomo', string> = {
-  lme: 'lmg_mem_bench_lme_chain',
-  locomo: 'lmg_mem_bench_locomo_chain',
-};
+export const CHAIN_DB_NAME: Record<string, string> =
+  Object.fromEntries(listAdapters().map(a => [a.dataset, a.bench.chainDb]));
 
 /** dev PG 坐标（快照 / restore 直连用；与 mem-bench-app.ps1 同源——连接参数在那边有
  *  落地注释）。pgbin 解析：EDB zip 形态优先、扁平形态回落（与 ps1 同序）。 */
@@ -162,7 +171,7 @@ export interface HarnessEnv {
   drainMs: number;
 }
 
-export function loadHarnessEnv(dataset: BenchDataset = 'lme'): HarnessEnv {
+export function loadHarnessEnv(dataset: BenchDataset): HarnessEnv {
   return {
     dataset,
     dataDir: path.join(benchRoot, 'data'),
@@ -181,7 +190,7 @@ export function loadHarnessEnv(dataset: BenchDataset = 'lme'): HarnessEnv {
 /** lmg 产品链配置：formation / 答题 / 快照驱动共用。BENCH_LMG_* 前缀与 BENCH_MC_*
  *  分立（同 .env 文件两套键互不干扰；跨域门在 lmgMemUrl 内）。 */
 export interface ChainEnv {
-  dataset: 'lme' | 'locomo';
+  dataset: string;
   memUrl: string;
   dbName: string;
   dataDir: string;
@@ -191,7 +200,7 @@ export interface ChainEnv {
   drainMs: number;
 }
 
-export function loadChainEnv(dataset: 'lme' | 'locomo'): ChainEnv {
+export function loadChainEnv(dataset: string): ChainEnv {
   return {
     dataset,
     memUrl: lmgMemUrl(dataset),

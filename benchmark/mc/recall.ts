@@ -15,7 +15,7 @@ import path from 'node:path';
 import { loadPack } from '../shared/pack.ts';
 import { getAdapter } from '../datasets/registry.ts';
 import { MemClient } from '../shared/mem.ts';
-import { loadHarnessEnv } from '../shared/config.ts';
+import { loadHarnessEnv, resolveDataset } from '../shared/config.ts';
 import { parseArgs } from '../shared/args.ts';
 import type { ProbeRow } from './recall-core.ts';
 import { gatedRows, recallAtK, firstGoldRank } from './recall-core.ts';
@@ -67,7 +67,7 @@ async function main(): Promise<void> {
   const minScore = Number(argv['min-score'] ?? 0.05);
   const minMatched = Number(argv['min-matched'] ?? 2);
 
-  const dataset = argv.dataset === 'locomo' ? 'locomo' as const : 'lme' as const;
+  const dataset = resolveDataset(argv.dataset);
   const env = loadHarnessEnv(dataset);
   const runRoot = path.join(env.stateDir, runId);
   const runDir = path.join(runRoot, 'data'); // 机器面

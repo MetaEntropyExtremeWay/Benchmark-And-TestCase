@@ -22,7 +22,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from './args.ts';
-import { benchRoot, loadChainEnv, pgBinDir, PG_CONN } from './config.ts';
+import { benchRoot, loadChainEnv, pgBinDir, PG_CONN, resolveDataset } from './config.ts';
 
 /** 指纹形状：{表: {rows, md5}}——全表全行，确定性排序。 */
 export type Fingerprint = Record<string, { rows: number; md5: string }>;
@@ -140,7 +140,7 @@ export function restore(dbName: string, dumpFile: string, dataset: 'lme' | 'loco
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
-  const dataset = args.dataset === 'locomo' ? 'locomo' as const : 'lme' as const;
+  const dataset = resolveDataset(args.dataset);
   const cfg = loadChainEnv(dataset);
   const log = (m: string) => console.log(`[chain-snap] ${m}`);
 

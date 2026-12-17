@@ -78,6 +78,7 @@ export const lmeAdapter: DatasetAdapter = {
   dataset: 'lme',
   rawFile: 'longmemeval_s_cleaned.json',
   judgeTracks: ['official', 'semantic'],
+  bench: { mcUrl: 'http://127.0.0.1:8081', lmgUrl: 'http://127.0.0.1:8084', chainDb: 'lmg_mem_bench_lme_chain' },
   defaultIdsFile: 'frozen/lme-126.json',
   buildPack: build,
   questionRecords(q, records: PackRecord[]): PackRecord[] {

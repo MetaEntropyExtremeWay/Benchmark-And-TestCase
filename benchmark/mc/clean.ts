@@ -12,13 +12,13 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { loadHarnessEnv, benchRoot } from '../shared/config.ts';
+import { loadHarnessEnv, benchRoot, resolveDataset } from '../shared/config.ts';
 import { parseArgs } from '../shared/args.ts';
 import { ingestFpInputs, hashInputs, readStoredFp, planWipe, dbResetDecision } from './clean-core.ts';
 
 function main(): void {
   const argv = parseArgs(process.argv.slice(2));
-  const dataset = argv.dataset === 'locomo' ? 'locomo' as const : 'lme' as const;
+  const dataset = resolveDataset(argv.dataset);
   const forceReset = argv['reset-db'] === 'true';
   const apply = argv.apply === 'true';
   const env = loadHarnessEnv(dataset);

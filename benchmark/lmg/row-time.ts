@@ -49,7 +49,7 @@ import { readFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { parseArgs } from '../shared/args.ts';
-import { benchRoot, loadChainEnv, pgBinDir, PG_CONN } from '../shared/config.ts';
+import { benchRoot, loadChainEnv, pgBinDir, PG_CONN, resolveDataset } from '../shared/config.ts';
 import { loadPack } from '../shared/pack.ts';
 import { sleep } from '../shared/mem.ts';
 import { benchProjectId } from '../shared/coords.ts';
@@ -560,8 +560,9 @@ async function describePlan(store: RowTimeStore, targets: RowTimeTarget[]): Prom
 
 async function main(cmd: 'status' | 'revert'): Promise<void> {
   const args = parseArgs(process.argv.slice(3));
-  const cfg = loadChainEnv(args.dataset === 'locomo' ? 'locomo' : 'lme');
-  const ds = loadPack(cfg.dataDir, args.dataset === 'locomo' ? 'locomo' : 'lme');
+  const dataset = resolveDataset(args.dataset);
+  const cfg = loadChainEnv(dataset);
+  const ds = loadPack(cfg.dataDir, dataset);
   const idList = (JSON.parse(readFileSync(args.ids ?? path.join(benchRoot, 'frozen', 'lme-126.json'), 'utf8')) as { questionIds?: string[] }).questionIds ?? [];
   const byId = new Map(ds.questions.map(q => [q.id, q] as const));
   const targets = planRowTime(idList.map(id => byId.get(id)).filter((q): q is PackQuestion => !!q), ds.conversations ?? []);
