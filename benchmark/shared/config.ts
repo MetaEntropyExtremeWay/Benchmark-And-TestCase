@@ -121,7 +121,7 @@ export function assertMemUrl(dataset: BenchDataset, url: string): void {
 
 /** 链线实例坐标解析：BENCH_LMG_MEM_URL 覆盖 > 本域链线规范坐标。跨域硬门同款
  *  （链线驱动不得指 mc 线实例；链线两域互斥；自定义非规范端口放行）。 */
-export function lmgMemUrl(dataset: 'lme' | 'locomo'): string {
+export function lmgMemUrl(dataset: string): string {
   const url = get('BENCH_LMG_MEM_URL', CANONICAL_LMG_MEM_URL[dataset]);
   const port = portOf(url);
   const allForeign: Record<string, string> = {

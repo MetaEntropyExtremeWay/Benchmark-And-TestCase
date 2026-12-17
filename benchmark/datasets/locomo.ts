@@ -4,7 +4,7 @@
  * gold 单元 = 会话（evidence "D<n>:<m>" → session_n）；cat5 对抗题金标为 null
  * （正确行为 = 识别「未提及」，判分走对抗豁免）。
  */
-import type { Pack, PackConversation } from '../shared/pack.ts';
+import type { Pack, PackConversation, PackQuestion } from '../shared/pack.ts';
 import type { DatasetAdapter } from './adapter.ts';
 import { locomoOfficial } from './locomo-official.ts';
 import { sessionsToRecords, type DialogueSession } from './dialogue.ts';
@@ -83,7 +83,7 @@ function build(raw: unknown, ids: string[]): Pack {
   if (!Array.isArray(samples) || samples.length === 0) throw new Error('LoCoMo 原始数据为空或格式不对');
   const sessions: DialogueSession[] = [];
   const conversations: PackConversation[] = [];
-  const questions = [];
+  const questions: PackQuestion[] = [];
   for (const conv of samples) {
     const sampleId = sanitizeId(String(conv.sample_id));
     const keyToSid = new Map<string, string>();

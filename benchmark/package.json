@@ -17,11 +17,13 @@
     "qa": "tsx lmg/qa.ts",
     "judge-qa": "tsx lmg/judge-qa.ts",
     "readout": "tsx lmg/readout.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "tsx": "^4.19.0",
+    "typescript": "5.9",
     "vitest": "^3.0.0"
   }
 }

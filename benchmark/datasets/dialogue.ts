@@ -45,7 +45,7 @@ export function conversationsInScope(q: PackQuestion, conversations: PackConvers
   const byKey = new Map(conversations.map(c => [c.key, c]));
   const out: PackConversation[] = [];
   let missing = 0;
-  for (const k of q.scopeKeys) {
+  for (const k of q.scopeKeys ?? []) {
     const c = byKey.get(k);
     if (c) out.push(c);
     else missing++;

@@ -52,7 +52,6 @@ import { MemClient, sleep } from '../shared/mem.ts';
 import { benchProjectId, benchFormationSession, chainRunDir } from '../shared/coords.ts';
 import { retryOnTransientLock } from '../shared/retry.ts';
 import { ensureChainDaemon, shutdownChainDaemon, EXO_DIR } from '../shared/daemon.ts';
-import type { PackQuestion } from '../shared/pack.ts';
 
 const EXO_ROOT = lmgRoot();
 const TSX = path.join(EXO_ROOT, 'node_modules', '.bin', 'tsx.cmd');
@@ -317,7 +316,7 @@ export interface VerifyRow {
  *  下超集排名挤掉 project 行的概率≈0（每题库仅数十行，断言级精度足够）。
  *  驱动退出码只看 verbatim 层（formation 的机械正确性）；捕获/晋升空是「现状诚实
  *  基线」读数（收类边界窄），记 problems 供读数面分桶、不作驱动错误。 */
-async function verifyQuestion(mem: MemClient, q: PackQuestion, slots: FormationSlot[]): Promise<VerifyRow> {
+async function verifyQuestion(dataset: string, mem: MemClient, q: PackQuestion, slots: FormationSlot[]): Promise<VerifyRow> {
   const problems: string[] = [];
   let verbatimRows = 0;
   for (const s of slots) {
@@ -394,7 +393,8 @@ async function main(): Promise<void> {
   mkdirSync(replayRoot, { recursive: true });
 
   if (!ds.conversations || ds.conversations.length === 0) throw new Error(`pack 无 conversations（对话扩展字段）——formation 的写链（产品 replay）只消费对话形态语料；非对话语料走 mc 直测线（prepare 全链）`);
-  const plans = picked.map(q => ({ q, ...formationSlots(q, ds.conversations, limitS) }));
+  const conversations = ds.conversations;
+  const plans = picked.map(q => ({ q, ...formationSlots(q, conversations, limitS) }));
   const allSlots = plans.flatMap(p => p.slots);
   // 金标零在库只对声明了金标单元的题算缺陷（goldKeys 空数组 = 数据集未标证据——
   // 题目可答、只是无从做证据级对账，读数仍有效，不计入）
@@ -500,7 +500,7 @@ async function main(): Promise<void> {
     verifyRows = [];
     let verbatimFail = 0;
     for (const plan of plans) {
-      const row = await verifyQuestion(mem, plan.q, plan.slots);
+      const row = await verifyQuestion(dataset, mem, plan.q, plan.slots);
       verifyRows.push(row);
       if (!row.ok) {
         verbatimFail++;

@@ -41,7 +41,6 @@ interface PrepareManifest {
   limit: number | null;
   /** --types 过滤（categoryLabel 白名单；null = 不过滤） */
   types: string[] | null;
-  agentName: string;
   memUrl: string;
   /** 入库粒度（ingest.buildOps 的产出形态，版本可比性判据之一） */
   granularity: 'per-record';
@@ -82,7 +81,7 @@ async function main(): Promise<void> {
 
   console.log(
     `prepare ${runId}：${dataset} ${questions.length} 题（pack records ${pack.records.length} 条），` +
-    `粒度一条 record 一条，agent=${env.agentName}，embed=${health.embedProvider ?? 'stub'}` +
+    `粒度一条 record 一条，embed=${health.embedProvider ?? 'stub'}` +
     (skipIngest ? '，--skip-ingest（不重灌，只等排空 + 验收 + 补 manifest）' : ''),
   );
 
@@ -134,7 +133,7 @@ async function main(): Promise<void> {
 
   const manifest: PrepareManifest = {
     kind: 'prepare', runId, dataset, limit, types,
-    agentName: env.agentName, memUrl: env.memUrl, granularity: 'per-record',
+    memUrl: env.memUrl, granularity: 'per-record',
     embedProvider: health.embedProvider, ingested: !skipIngest,
     startedAt, finishedAt: new Date().toISOString(),
     questions: prepared,

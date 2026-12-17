@@ -96,7 +96,7 @@ export function snapshot(dbName: string, outFile: string): void {
   if (!existsSync(outFile)) throw new Error(`pg_dump 报成功但文件不在：${outFile}`);
 }
 
-function benchApp(action: string, dataset: 'lme' | 'locomo'): void {
+function benchApp(action: string, dataset: string): void {
   const ps1 = path.join(benchRoot, 'shared', 'scripts', 'mem-bench-app.ps1');
   const r = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1, action, '-Dataset', dataset, '-Line', 'lmg'], {
     encoding: 'utf8',
@@ -111,7 +111,7 @@ function benchApp(action: string, dataset: 'lme' | 'locomo'): void {
 /** restore 全链：停链线实例 → dropdb → createdb → pg_restore → 起实例 → 指纹对账
  *  （对账基线 = dump 后即时指纹——restore 与快照同源必等；调用方传 null 跳过对账）。
  *  返回 restore 后指纹。 */
-export function restore(dbName: string, dumpFile: string, dataset: 'lme' | 'locomo', expect: Fingerprint | null): Fingerprint {
+export function restore(dbName: string, dumpFile: string, dataset: string, expect: Fingerprint | null): Fingerprint {
   if (!existsSync(dumpFile)) throw new Error(`dump 文件不在：${dumpFile}`);
   benchApp('stop', dataset);
   try {

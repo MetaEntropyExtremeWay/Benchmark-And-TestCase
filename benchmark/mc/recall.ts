@@ -28,7 +28,7 @@ interface PrepareManifestQ {
 interface PrepareManifest {
   kind: 'prepare';
   runId: string;
-  dataset: 'lme' | 'locomo';
+  dataset: string;
   limit: number | null;
   memUrl: string;
   questions: PrepareManifestQ[];
