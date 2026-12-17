@@ -27,13 +27,9 @@
  * 用法（benchmark 根；前置 = 库已 formation、当前态为该臂应跑态）：
  *   npx tsx lmg/qa.ts --dataset=lme --arm=default [--ids=frozen/lme-126.json] [--jobs=2]
  *                     [--limit=N] [--timeout-ms=600000] [--skip-existing] [--tag=<后缀>]
- *                     [--row-time=replay|source]
  *   --tag：产物目录隔离——同臂面跑不同题集时，qa-state/judge/stdout 全落 <arm>-<tag>/
  *          （判分侧 judge-qa --arm=<arm>-<tag> 直读，零改码）；答题 context 节点仍按臂名。
- *   --row-time：原文行时刻态（机制面见 lmg/row-time.ts）——replay = 回放时刻（缺省，
- *          库的快照态，不碰库）；source = 源会话日期（轮首按槽位规划把原文行 ts 改过去、
- *          轮终还原，qa-state 每题记 rowTime 字段）。同库异态轮拒跑；续跑换态拒跑
- *          （要换态换 --tag 另起目录）。
+ *   行时刻：库内行时刻 = formation 无条件注入的源会话日期（数据集时钟），无开关。
  *   冒烟：--limit=2（前 2 题）
  */
 import { spawn } from 'node:child_process';
@@ -48,10 +44,6 @@ import { MemClient } from '../shared/mem.ts';
 import { benchProjectId, qaSession, chainRunDir } from '../shared/coords.ts';
 import { ensureChainDaemon, shutdownChainDaemon, EXO_DIR } from '../shared/daemon.ts';
 import { basePrompt } from '../shared/prompt.ts';
-import {
-  acquireRowTimeLease, assertRowTimeConsistent, beginRowTime, parseRowTimeMode, planRowTime, psqlRowTimeStore,
-} from './row-time.ts';
-import type { RowTimeHandle, RowTimeMode } from './row-time.ts';
 import type { PackQuestion } from '../shared/pack.ts';
 
 const EXO_ROOT = lmgRoot();
@@ -96,9 +88,6 @@ export interface QaRecord {
   quotaHit?: boolean;
   /** 额度重置提示行原文（含重置时间；quota-run 据此定时续跑） */
   quotaLine?: string;
-  /** 本题作答时库的行时刻态（--row-time；开关出现前的旧记录无此字段 = replay）——
-   *  续跑一致性闸据此拒混态 */
-  rowTime?: RowTimeMode;
 }
 
 /** 契约字面最终答案行：行中容忍（模型可不换行直书——「…记下来。FINAL_ANSWER: …」，
@@ -167,7 +156,6 @@ async function answerOne(
   daemonPort: number,
   timeoutMs: number,
   stdoutFile: string,
-  rowTime: RowTimeMode,
 ): Promise<QaRecord> {
   const prompt = ePromptOneline(q, E_ARMS[arm].promptSuffix);
   const env: NodeJS.ProcessEnv = { ...process.env };
@@ -233,7 +221,6 @@ async function answerOne(
         prompt, stdoutFile: path.relative(benchRoot, stdoutFile), at: new Date().toISOString(),
         quotaHit: quotaHit || undefined,
         quotaLine,
-        rowTime,
       });
     };
     child.on('close', finish);
@@ -258,7 +245,6 @@ async function main(): Promise<void> {
   const limit = args.limit ? Number(args.limit) : undefined;
   const timeoutMs = Number(args['timeout-ms'] || 600_000);
   const skipExisting = !!args['skip-existing'];
-  const rowTime = parseRowTimeMode(args['row-time']);
 
   const cfg = loadChainEnv(dataset);
   const clock = () => { const d = new Date(); const p2 = (n: number) => String(n).padStart(2, '0'); return `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
@@ -275,30 +261,15 @@ async function main(): Promise<void> {
   if (picked.length === 0) throw new Error('题集为空（清单与数据池不交？）');
   log(`臂 ${armId}${tag ? `（tag=${tag}）` : ''}：${picked.length} 题（jobs=${jobs}，timeout=${Math.round(timeoutMs / 1000)}s）`);
 
-  // —— 续跑一致性闸（纯读，先于一切副作用）：产物目录里已有记录的行时刻态须与本轮一致 ——
+  // —— 产物目录 ——
   const armDir = path.join(chainRunDir(cfg.stateDir, RUN_ID), tag ? `${armId}-${tag}` : armId);
   const stateFile = path.join(armDir, 'qa-state.json');
-  if (existsSync(stateFile)) {
-    assertRowTimeConsistent(JSON.parse(readFileSync(stateFile, 'utf8')) as Record<string, QaRecord>, rowTime);
-  }
 
   // —— 健康门 ——
   const mem = new MemClient({ baseUrl: cfg.memUrl });
   const h = await mem.health();
   if (h.status !== 'UP') throw new Error(`链线 mem 实例 ${cfg.memUrl} 不健康——先起：shared\\scripts\\mem-bench-app.ps1 start -Dataset ${dataset} -Line lmg`);
   log(`mem ${cfg.memUrl} UP（outbox pending=${h.outboxPending}）`);
-
-  // —— 行时刻态（--row-time）：租约 + 库补丁都在轮首轮尾（机制面见 lmg/row-time.ts）。
-  //    放在起 daemon 之前——异态轮在场即拒跑，不动别人正在用的 daemon ——
-  const rowTimeRun: RowTimeHandle = await beginRowTime({
-    mode: rowTime,
-    lease: await acquireRowTimeLease(cfg.dbName, {
-      mode: rowTime, pid: process.pid, at: new Date().toISOString(), label: tag ? `${armId}-${tag}` : armId,
-    }),
-    store: psqlRowTimeStore(cfg.dbName),
-    targets: planRowTime(picked, ds.conversations ?? []),
-    log,
-  });
 
   let exitCode = 0;
   try {
@@ -330,7 +301,7 @@ async function main(): Promise<void> {
         if (skipExisting && state[q.id]?.answer) continue;
         const project = benchProjectId(dataset, q.id);
         const stdoutFile = path.join(armDir, `${q.id}.stdout.txt`);
-        const rec = await answerOne(q, qaSession(project, armId), armId, cfg.daemonPort, timeoutMs, stdoutFile, rowTime);
+        const rec = await answerOne(q, qaSession(project, armId), armId, cfg.daemonPort, timeoutMs, stdoutFile);
         state[q.id] = rec;
         saveState();
         answered++;
@@ -371,14 +342,6 @@ async function main(): Promise<void> {
       exitCode = exitCode || 2;
     } else {
       log('daemon 已停');
-    }
-    // 行时刻收尾（source：还原库 / replay：只撤租约）——必须发生在 daemon 停后：
-    // 还原完才轮得到下一轮干净开局
-    try {
-      await rowTimeRun.end();
-    } catch (err) {
-      log(`警告：行时刻收尾未完成——${(err as Error).message}；库可能停在 source 态（下一轮 replay 会自动还原，或 npx tsx lmg/row-time.ts status 手工核）`);
-      exitCode = exitCode || 2;
     }
   }
   process.exit(exitCode);

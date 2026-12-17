@@ -16,10 +16,10 @@
  * 「金标不进题面」由题面构造面保证（basePrompt 只含问句/hint/格式行）。
  * goldIncluded 计入 manifest，=0 的题读数无效。
  *
- * ts 注入（--ts=on，缺省关）：题面行带源会话日期（毫秒）→ verbatim 行源时间戳。
- * 缺省全体等新（freshness 按 wall-clock）——取舍：开 ts 会造成 verbatim 行源时钟
- * 与晋升条目 formation 时钟的混钟态（晋升 created_at 恒为灌库时刻），全等新单一失真
- * 源、臂间一致，更好判读；能力保留，升级重灌即启用。
+ * ts 注入（无条件）：题面行带源会话日期（毫秒）→ verbatim 行源时间戳。时间基准
+ * 定型为「数据集时钟」：入库与答题同在源会话日期轴上，相对时间题（"一年前"）才
+ * 不失真；接受混钟面（晋升条目 created_at 恒为灌库时刻 wall-clock）——freshness
+ * 读数按源时钟属更真实的严苛设定。
  *
  * 排空与收口：outbox/verbatim 队列排空（health）+ 收尾事件全落定（closeout_event
  * 无 pending/claimed，经 psql 计数——库级排空判据无产品读面）+ unevaluated-sessions
@@ -35,7 +35,7 @@
  *
  * 用法：
  *   npx tsx lmg/formation.ts --dataset=lme [--ids=frozen/lme-126.json] [--jobs=2]
- *                            [--limit-q=N --limit-s=N]（冒烟）[--ts=on] [--verify] [--skip-replay]
+ *                            [--limit-q=N --limit-s=N]（冒烟）[--verify] [--skip-replay]
  *   前置：shared\scripts\mem-bench-app.ps1 start -Dataset lme -Line lmg（8084 / lmg_mem_bench_lme_chain）
  *   冒烟单题全链：--limit-q=1 --limit-s=3（前三会话）→ --verify 看三层可见性
  *   --verify --skip-replay：不动库只跑断言（冒烟后快速复检）
@@ -104,18 +104,18 @@ export function dateToEpochMs(date: string): number {
 }
 
 /** 对话 turns → replay JSONL（replay 消费对话形态——产品写链的输入形状）；
- *  tsMode 时每行带 ts 键（全对话同 ts：源数据日期粒度即会话级，轮内序由 seq 承载）。
+ *  每行带 ts 键（全对话同 ts：源数据日期粒度即会话级，轮内序由 seq 承载）。
  *  非 user/assistant 角色 fail-fast（灌录输入不许脏数据静默跳行）。 */
-export function conversationToReplayLines(conversation: PackConversation, tsMode: boolean): string {
-  const ts = tsMode ? dateToEpochMs(conversation.date ?? '') : undefined;
+export function conversationToReplayLines(conversation: PackConversation): string {
+  const ts = dateToEpochMs(conversation.date ?? '');
   const lines: string[] = [];
   for (const turn of conversation.turns) {
     if (turn.speaker === 'user') {
       if (!turn.text.trim()) continue;
-      lines.push(JSON.stringify(tsMode ? { user: turn.text, ts } : { user: turn.text }));
+      lines.push(JSON.stringify({ user: turn.text, ts }));
     } else if (turn.speaker === 'assistant') {
       if (!turn.text.trim()) continue;
-      lines.push(JSON.stringify(tsMode ? { assistant: turn.text, ts } : { assistant: turn.text }));
+      lines.push(JSON.stringify({ assistant: turn.text, ts }));
     } else {
       throw new Error(`对话 ${conversation.key} 有非 user/assistant 角色：${turn.speaker}（灌录输入不许脏数据静默跳行）`);
     }
@@ -362,7 +362,6 @@ async function main(): Promise<void> {
   const jobs = Math.max(1, Number(args.jobs || 2));
   const limitQ = args['limit-q'] ? Number(args['limit-q']) : undefined;
   const limitS = args['limit-s'] ? Number(args['limit-s']) : undefined;
-  const tsMode = args.ts === 'on';
   const verify = !!args.verify;
   const skipReplay = !!args['skip-replay'];
 
@@ -382,7 +381,7 @@ async function main(): Promise<void> {
   if (missing.length > 0) throw new Error(`清单里 ${missing.length} 题不在抽样池：${missing.slice(0, 5).join(', ')}`);
   const picked = (limitQ ? idList.slice(0, limitQ) : idList).map(id => byId.get(id)!);
   assertProjectUnique(picked);
-  log(`题集：${picked.length} 题（ts=${tsMode ? 'on' : 'off'}，verify=${verify}，skip-replay=${skipReplay}）`);
+  log(`题集：${picked.length} 题（ts=source 无条件，verify=${verify}，skip-replay=${skipReplay}）`);
 
   // —— 健康门：链线 mem 实例必须在跑（规范坐标跨域门在 config 内拦错库）——
   const mem = new MemClient({ baseUrl: cfg.memUrl });
@@ -446,7 +445,7 @@ async function main(): Promise<void> {
             if (progress[s.qid]?.[s.convKey]?.status === 'done') continue; // 续跑：done 跳过、error 重跑
             const file = path.join(replayRoot, s.qid, `${s.convKey}.jsonl`);
             mkdirSync(path.dirname(file), { recursive: true });
-            writeFileSync(file, conversationToReplayLines(s.conversation, tsMode), 'utf8');
+            writeFileSync(file, conversationToReplayLines(s.conversation), 'utf8');
             const res = await runReplay(file, s.context, cfg.daemonPort);
             const outDir = path.join(runDir, 'stdout', s.qid);
             mkdirSync(outDir, { recursive: true });
@@ -523,7 +522,6 @@ async function main(): Promise<void> {
     driver: path.relative(benchRoot, fileURLToPath(import.meta.url)),
     idsFile: args.ids ?? defaultIdsFile ?? '（pack 全量）',
     jobs,
-    tsMode,
     slots: allSlots.length,
     goldIncluded: goldTotal,
     memUrl: cfg.memUrl,

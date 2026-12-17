@@ -72,11 +72,9 @@ FINAL_ANSWER: <your answer>
 - 几何：每题一 project `/root/bench-<dataset>-<qid>`（一题一「用户」记忆域，跨题零串台）→ 源会话
   按时序各一 session 子节点。座标公式单源 `shared/coords.ts`，灌库侧与答题侧必须算出
   同一字符串。
-- **ts policy**：缺省 `--ts` 关——verbatim 行时刻 = 回放时刻（全体等新）。开启会把 verbatim
-  行源时钟与晋升条目灌库时钟造成混钟态；全等新是单一失真源、臂间一致，更好判读。
-  时序类题目的专项对照走 `qa.ts --row-time=source`（机制面 `lmg/row-time.ts`）。
-  免责：LongMemEval 官方口径带源时间戳，ts=off 时时序题的应答条件与官方不同——
-  随仓示例（lme-126）不含 temporal-reasoning 桶（见 baseline.md），该失真不触及该示例读数。
+- **ts policy**：无条件注入源会话日期——verbatim 行时刻 = 源数据时间戳（数据集时钟），
+  与各官方口径一致，时序类题目（"一年前"）不失真；无开关。已知混钟面：晋升条目
+  created_at 恒为灌库 wall-clock——freshness 读数按源时钟属更真实的严苛设定，照读。
 - 排空判据（库级）：outbox / verbatim 队列 pending=0 + 收尾事件全落定 + unevaluated
   清空 + 条目向量全落定（向量没落定的行检索读不到，快照带 pending 行会被 restore 后的
   embed 轮询续写——所以排空是快照的前置）。
