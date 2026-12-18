@@ -70,6 +70,10 @@ const E_ARMS = {
 } as const;
 export type EArmId = keyof typeof E_ARMS;
 
+/** 臂的答题墙钟兜底：default 单发检索收口快；deep 多轮改写循环单题常态数百秒、
+ *  最长可近 2 小时（参照系实测最长 4743s）。--timeout-ms 仍可整体覆盖。 */
+const E_ARM_TIMEOUT_MS: Record<EArmId, number> = { default: 600_000, deep: 7_200_000 };
+
 export interface QaRecord {
   qid: string;
   arm: EArmId;
@@ -243,7 +247,7 @@ async function main(): Promise<void> {
   const tag = args.tag ? String(args.tag) : undefined;
   const jobs = Math.max(1, Number(args.jobs || 2));
   const limit = args.limit ? Number(args.limit) : undefined;
-  const timeoutMs = Number(args['timeout-ms'] || 600_000);
+  const timeoutMs = Number(args['timeout-ms'] || E_ARM_TIMEOUT_MS[armId]);
   const skipExisting = !!args['skip-existing'];
 
   const cfg = loadChainEnv(dataset);
