@@ -44,7 +44,7 @@ import { MemClient } from '../shared/mem.ts';
 import { benchProjectId, qaSession, chainRunDir } from '../shared/coords.ts';
 import { ensureChainDaemon, shutdownChainDaemon, EXO_DIR } from '../shared/daemon.ts';
 import { basePrompt } from '../shared/prompt.ts';
-import type { PackQuestion } from '../shared/pack.ts';
+import type { PackConversation, PackQuestion } from '../shared/pack.ts';
 
 const EXO_ROOT = lmgRoot();
 const TSX = path.join(EXO_ROOT, 'node_modules', '.bin', 'tsx.cmd');
@@ -92,6 +92,26 @@ export interface QaRecord {
   quotaHit?: boolean;
   /** 额度重置提示行原文（含重置时间；quota-run 据此定时续跑） */
   quotaLine?: string;
+}
+
+/** 题面时间锚 → ISO 本地时刻（env LMG_CLOCK_OVERRIDE 的值；null = 无锚不注入）。
+ *  questionDate（如 LME '2023/05/30 (Tue) 23:40'）优先；无题面时间的数据集（LoCoMo）
+ *  取 scope 内最晚会话日期——「问题在对话结束后被问到」的数据集时钟近似。 */
+export function askClockIso(q: PackQuestion, conversations: PackConversation[]): string | null {
+  const isoOf = (raw: string): string | null => {
+    const m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?/.exec(raw.trim());
+    if (!m) return null;
+    const p2 = (n: string | number) => String(n).padStart(2, '0');
+    return `${m[1]}-${p2(m[2])}-${p2(m[3])}T${p2(m[4] ?? 12)}:${m[5] ?? '00'}`;
+  };
+  if (q.questionDate) {
+    const t = isoOf(q.questionDate);
+    if (t) return t;
+  }
+  const scope = new Set(q.scopeKeys ?? []);
+  const dates = conversations.filter(c => scope.has(c.key)).map(c => c.date ?? '').filter(Boolean);
+  if (dates.length === 0) return null;
+  return isoOf(dates.sort().at(-1)!);
 }
 
 /** 契约字面最终答案行：行中容忍（模型可不换行直书——「…记下来。FINAL_ANSWER: …」，
@@ -160,6 +180,7 @@ async function answerOne(
   daemonPort: number,
   timeoutMs: number,
   stdoutFile: string,
+  askClock: string | null,
 ): Promise<QaRecord> {
   const prompt = ePromptOneline(q, E_ARMS[arm].promptSuffix);
   const env: NodeJS.ProcessEnv = { ...process.env };
@@ -174,6 +195,9 @@ async function answerOne(
     // 剥壳后由臂 env 显式定值（default 32 = bench 校准宽，deep 0）——不吃缺省漂移
     LMG_TEE: '0', // 呈现 tee 关（stdout 自采，不落产品 logs/）
     LMG_CLOSE_WAIT_MS: String(timeoutMs), // EOF 后等在途 turn 的耐心对齐本驱动的杀树时限（缺省 60s 会先截断长回合）
+    // 数据集时钟（隐藏钩子双门，见 exo codegen clockNow）：题面时间锚
+    // （questionDate ?? scope 内最晚会话日期）——生成段「当前时间」行钉到源时间轴
+    ...(askClock ? { LMG_INTERNAL_BENCH: '1', LMG_INTERNAL_CLOCK_OVERRIDE: askClock } : {}),
     ...E_ARMS[arm].env,
   });
   const cmdArgs: string[] = [];
@@ -305,7 +329,7 @@ async function main(): Promise<void> {
         if (skipExisting && state[q.id]?.answer) continue;
         const project = benchProjectId(dataset, q.id);
         const stdoutFile = path.join(armDir, `${q.id}.stdout.txt`);
-        const rec = await answerOne(q, qaSession(project, armId), armId, cfg.daemonPort, timeoutMs, stdoutFile);
+        const rec = await answerOne(q, qaSession(project, armId), armId, cfg.daemonPort, timeoutMs, stdoutFile, askClockIso(q, ds.conversations ?? []));
         state[q.id] = rec;
         saveState();
         answered++;
