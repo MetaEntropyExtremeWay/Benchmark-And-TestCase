@@ -31,6 +31,7 @@ export interface PackQuestion {
   scopeKeys?: string[]; // 该题的信息底座（单元键全集）；goldKeys ⊆ scopeKeys
   categoryLabel: string; // 分桶维度（数据集自带题型 / 类别名）
   hint?: string; // 官方附加提示（原样透传题面）
+  adversarialAnswer?: string; // 对抗题二选一干扰项（题面拼 (a)(b) 选项，见 prompt.ts）
   meta?: Record<string, unknown>; // adapter 自由扩展（对话扩展的会话映射等）
 }
 

@@ -64,7 +64,9 @@ const E_ARMS = {
     promptSuffix: '',
   },
   deep: {
-    env: { LMG_DEEP_RETRIEVAL: 'on', LMG_MEM_VERBATIM_TOPK: '0' },
+    // 轮数/预算对齐引擎评测口径（引擎原值 maxRounds=32、预算不限）：预算 96 = 32 轮 ×
+    // 每轮 predict+judge+merge 三逻辑位的上限，轮帽内永不触发（等价不限，不必放开更大）
+    env: { LMG_DEEP_RETRIEVAL: 'on', LMG_MEM_VERBATIM_TOPK: '0', LMG_DEEP_RETRIEVAL_MAX_ROUNDS: '32', LMG_DEEP_RETRIEVAL_LLM_BUDGET: '96' },
     promptSuffix: ' Before answering, do a deep search of your memory for relevant records.',
   },
 } as const;

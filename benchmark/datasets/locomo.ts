@@ -13,6 +13,8 @@ interface LocomoTurn {
   speaker: string;
   dia_id: string;
   text: string;
+  /** 机器图片说明（部分行带）——照参照系形态当对话事实尾拼进正文，无特殊标注 */
+  blip_caption?: string;
 }
 
 interface LocomoQa {
@@ -95,13 +97,16 @@ function build(raw: unknown, ids: string[]): Pack {
       .sort((a, b) => Number(a[0]![1]) - Number(b[0]![1]));
     const allTurns = sessionKeys.flatMap(([, k]) => c[k] as LocomoTurn[]);
     const { role } = locomoRoleMap(allTurns);
+    // blip_caption 灌录：行带机器图片说明时正文尾拼 ` and shared <caption>`（参照系
+    // 形态——图片内容当对话事实，无特殊标注）；records / replay 两面同形态
+    const textOf = (t: LocomoTurn) => (t.blip_caption ? `${t.text} and shared ${t.blip_caption}` : t.text);
     for (const [m, key] of sessionKeys) {
       const rawTurns = c[key] as LocomoTurn[];
       const sid = `${sampleId}-s${m![1]}`;
       keyToSid.set(key, sid);
-      convSessions.push({ sid, date: parseLocomoDate(String(c[`session_${m![1]}_date_time`] ?? '')), turns: rawTurns.map(t => ({ speaker: t.speaker, text: t.text })) });
+      convSessions.push({ sid, date: parseLocomoDate(String(c[`session_${m![1]}_date_time`] ?? '')), turns: rawTurns.map(t => ({ speaker: t.speaker, text: textOf(t) })) });
       // replay 面（conversations）用 user/assistant 角色；records 面保留原始说话人（题面探针/检索靠原名）
-      conversations.push({ key: sid, date: parseLocomoDate(String(c[`session_${m![1]}_date_time`] ?? '')), turns: rawTurns.map(t => ({ speaker: role.get(t.speaker)!, text: t.text })) });
+      conversations.push({ key: sid, date: parseLocomoDate(String(c[`session_${m![1]}_date_time`] ?? '')), turns: rawTurns.map(t => ({ speaker: role.get(t.speaker)!, text: textOf(t) })) });
     }
     sessions.push(...convSessions);
 
@@ -118,6 +123,7 @@ function build(raw: unknown, ids: string[]): Pack {
         scopeKeys: convSessions.map(s => s.sid),
         categoryLabel: LOCOMO_CATEGORY_LABELS[qa.category] ?? `cat-${qa.category}`,
         hint: qa.category === 2 ? 'Use DATE of CONVERSATION to answer with an approximate date.' : undefined,
+        ...(isAdv && typeof qa.adversarial_answer === 'string' ? { adversarialAnswer: qa.adversarial_answer } : {}),
         meta: { group: sampleId }, // 对话组分组键（readout 按组读数消费；harness 不猜 qid 形状）
       });
     });

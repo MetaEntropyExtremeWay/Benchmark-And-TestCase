@@ -8,6 +8,10 @@ export function basePrompt(q: PackQuestion): string {
   const lines: string[] = [];
   if (q.questionDate) lines.push(`Question date: ${q.questionDate}`);
   if (q.hint) lines.push(q.hint);
-  lines.push('', q.question, '', 'End your reply with a final line in exactly this format:', 'FINAL_ANSWER: <your answer>');
+  // 对抗题二选一选项（干扰项在场时拼题尾——对抗性必须呈现给模型；形态照参照系逐字）
+  const question = q.adversarialAnswer
+    ? `${q.question} Select the correct answer: (a) ${q.adversarialAnswer} (b) Not mentioned in the conversation.`
+    : q.question;
+  lines.push('', question, '', 'End your reply with a final line in exactly this format:', 'FINAL_ANSWER: <your answer>');
   return lines.join('\n') + '\n';
 }
