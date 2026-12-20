@@ -5,7 +5,7 @@
  *       缺席时判分列标「未判」，状态与抽取面照报）。
  * 产物：<armDir>/readout.md（chain/qa/<arm>/ 下）。
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from '../shared/args.ts';
 import { loadChainEnv, resolveDataset } from '../shared/config.ts';
@@ -213,6 +213,17 @@ function main(): void {
   const outFile = path.join(armDir, 'readout.md');
   writeFileSync(outFile, lines.join('\n'), 'utf8');
   console.log(`readout → ${outFile}`);
+  // 对外报告位（跨跑批常驻，不随 chain 清理）：readout 本体 + 判分 sample 同份拷贝
+  // （output/<dataset>/report/——发人即取；跑批产物在 chain/ 下重跑会被清，报告不能跟着没）
+  const reportDir = path.join(path.dirname(path.dirname(path.dirname(armDir))), 'report');
+  mkdirSync(reportDir, { recursive: true });
+  const stamp = new Date().toISOString().slice(0, 10);
+  writeFileSync(path.join(reportDir, `${dataset}-${armId}-readout-${stamp}.md`), lines.join('\n'), 'utf8');
+  const sample = path.join(armDir, 'judge-sample.md');
+  if (existsSync(sample)) {
+    writeFileSync(path.join(reportDir, `${dataset}-${armId}-judge-sample-${stamp}.md`), readFileSync(sample, 'utf8'), 'utf8');
+  }
+  console.log(`report → ${reportDir}`);
 }
 
 main();
