@@ -36,6 +36,15 @@ export interface QaJudgeInput {
   pred: string | null;
 }
 
+/** 官方对齐：cat5 裸选项代字 → 选项全文（官方 LoCoMo get_cat_5_answer 同款——只认
+ *  strip 后长度 1（a/b）或 3（(a)/(b)）的整答，其余形态原样；我们的固定拼装序
+ *  a=干扰项、b=未提及）。只对带二选一题面的题生效（adversarialAnswer 在场）。 */
+export function expandAdversarialChoice(q: PackQuestion, raw: string): string {
+  const s = raw.trim();
+  if (!q.adversarialAnswer || !/^\(?[ab]\)?$/i.test(s)) return raw;
+  return s.replace(/[()]/g, '').toLowerCase() === 'a' ? q.adversarialAnswer : 'Not mentioned in the conversation.';
+}
+
 export function qaRecordToInput(rec: QaRecord): QaJudgeInput {
   if (rec.answer !== null) return { qid: rec.qid, status: 'ok', pred: rec.answer };
   // 无答案：超时杀树 = timeout；非超时无答案 = 进程死/error（都不判，单列流程问题）
@@ -111,11 +120,12 @@ async function main(): Promise<void> {
       };
     }
     const pred = input.pred as string;
+    const finalPred = expandAdversarialChoice(q, pred);
 
     // —— v2 语义轨（judge-core 同提示词同版本）——
     let v2r: V2Result | null = null;
     let v2Err: string | undefined;
-    const userBase = judgeUser(q.question, goldLabel, pred);
+    const userBase = judgeUser(q.question, goldLabel, finalPred);
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         const res = await chat({
@@ -132,11 +142,11 @@ async function main(): Promise<void> {
         if (verdict !== null) {
           // 对抗豁免题（金标 null→「未提及」）不进 F1 对照：预测是「不知道」类表述，
           // 与「未提及」四字做词面 F1 只产 disagree 噪音读数。
-          const f1 = advExempt ? null : f1Score(pred, goldLabel);
+          const f1 = advExempt ? null : f1Score(finalPred, goldLabel);
           const f1Match = f1 === null ? null : f1 >= F1_MATCH_THRESHOLD;
           v2r = {
             qid: key, category, status: 'ok', judged: true, verdict, reason, f1, f1Match,
-            disagree: f1Match === null ? null : verdict === 'correct' !== f1Match, pred, gold: goldLabel,
+            disagree: f1Match === null ? null : verdict === 'correct' !== f1Match, pred: finalPred, gold: goldLabel,
           };
           break;
         }
@@ -146,29 +156,29 @@ async function main(): Promise<void> {
       }
     }
     if (!v2r) {
-      const f1 = advExempt ? null : f1Score(pred, goldLabel);
-      v2r = { qid: key, category, status: 'ok', judged: false, verdict: null, reason: `未判：${v2Err ?? ''}`, f1, f1Match: f1 === null ? null : f1 >= F1_MATCH_THRESHOLD, disagree: null, pred, gold: goldLabel, error: v2Err };
+      const f1 = advExempt ? null : f1Score(finalPred, goldLabel);
+      v2r = { qid: key, category, status: 'ok', judged: false, verdict: null, reason: `未判：${v2Err ?? ''}`, f1, f1Match: f1 === null ? null : f1 >= F1_MATCH_THRESHOLD, disagree: null, pred: finalPred, gold: goldLabel, error: v2Err };
     }
 
     // —— 官方轨（adapter 声明的口径：LLM 模板轨或程序化轨）；未声明数据集单列未判 ——
     let off: OfficialResult;
     if (!official) {
-      off = { qid: key, category, verdict: null, judgeRaw: '', pred, gold: goldLabel, error: '官方轨未由该数据集 adapter 声明（official）——语义轨为主口径' };
+      off = { qid: key, category, verdict: null, judgeRaw: '', pred: finalPred, gold: goldLabel, error: '官方轨未由该数据集 adapter 声明（official）——语义轨为主口径' };
       return { v2: v2r, off };
     }
     if (official.score && !official.buildPrompt) {
       // 程序化轨（如 LoCoMo token-F1）：离线零成本，无判分模型调用
       try {
-        const ok = official.score(q, pred);
-        off = { qid: key, category, verdict: ok ? 'correct' : 'wrong', judgeRaw: 'programmatic', pred, gold: goldLabel };
+        const ok = official.score(q, finalPred);
+        off = { qid: key, category, verdict: ok ? 'correct' : 'wrong', judgeRaw: 'programmatic', pred: finalPred, gold: goldLabel };
       } catch (e) {
-        off = { qid: key, category, verdict: null, judgeRaw: 'programmatic', pred, gold: goldLabel, error: String(e) };
+        off = { qid: key, category, verdict: null, judgeRaw: 'programmatic', pred: finalPred, gold: goldLabel, error: String(e) };
       }
       return { v2: v2r, off };
     }
-    const built = official.buildPrompt?.(q, goldLabel, pred);
+    const built = official.buildPrompt?.(q, goldLabel, finalPred);
     if (!built || !official.readVerdict) {
-      off = { qid: key, category, verdict: null, judgeRaw: '', pred, gold: goldLabel, error: '官方轨 adapter 未实现 buildPrompt/readVerdict' };
+      off = { qid: key, category, verdict: null, judgeRaw: '', pred: finalPred, gold: goldLabel, error: '官方轨 adapter 未实现 buildPrompt/readVerdict' };
       return { v2: v2r, off };
     }
     let resp = '';
@@ -188,8 +198,8 @@ async function main(): Promise<void> {
       }
     }
     off = offErr
-      ? { qid: key, category, verdict: null, judgeRaw: resp.slice(0, 80), pred, gold: goldLabel, error: offErr }
-      : { qid: key, category, verdict: official.readVerdict(resp) ? 'correct' : 'wrong', judgeRaw: resp.slice(0, 80), pred, gold: goldLabel };
+      ? { qid: key, category, verdict: null, judgeRaw: resp.slice(0, 80), pred: finalPred, gold: goldLabel, error: offErr }
+      : { qid: key, category, verdict: official.readVerdict(resp) ? 'correct' : 'wrong', judgeRaw: resp.slice(0, 80), pred: finalPred, gold: goldLabel };
 
     return { v2: v2r, off };
   };

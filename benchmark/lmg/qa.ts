@@ -87,9 +87,9 @@ export interface QaRecord {
   prompt: string;
   stdoutFile: string;
   at: string;
-  /** 答案经备式标记抽出（模型没按契约字面 `FINAL_ANSWER:` 收尾，见 pickFinalAnswer）。
-   *  判分照常；留痕是对账用——放宽面有多大、有没有误取，qa-state 一眼可数。 */
-  answerVia?: 'fallback';
+  /** 答案经非契约面抽出（模型没按契约字面 `FINAL_ANSWER:` 收尾，见 pickFinalAnswer）：
+   *  fallback = 行首备式标记；reply = [回复] 段整段兜底。判分照常；留痕是对账用。 */
+  answerVia?: 'fallback' | 'reply';
   /** 无答案且 stdout 含 429/限额特征（额度窗耗尽嫌疑）——熔断与续跑（--skip-existing）判断用；判分侧忽略 */
   quotaHit?: boolean;
   /** 额度重置提示行原文（含重置时间；quota-run 据此定时续跑） */
@@ -133,21 +133,38 @@ function lastMatch(stdout: string, re: RegExp): string | null {
   return matches.length > 0 ? matches[matches.length - 1][1].trim() : null;
 }
 
-/** stdout → 最终答案 + 哪一式命中。契约字面在场取其末次命中、**不碰备式**——契约
+/** stdout → 最终答案 + 哪一式命中。优先级：契约字面 > 备式标记 > 回复段——契约
  *  字面在场的回合，抽取结果与只有契约一式时逐字相同；契约字面缺席才看备式（同样
- *  末次命中）。收口门与落盘抽取共用本函数：门开即抽得出。 */
-export function pickFinalAnswer(stdout: string): { answer: string | null; via: 'contract' | 'fallback' | null } {
+ *  末次命中）；两式都缺席才把 [回复] 段整段当答案（模型完全没走标记的兜底，噪声
+ *  最大故垫底，via=reply 留痕可数）。收口门与落盘抽取共用本函数。 */
+export function pickFinalAnswer(stdout: string): { answer: string | null; via: 'contract' | 'fallback' | 'reply' | null } {
   const contract = lastMatch(stdout, CONTRACT_LINE);
   if (contract !== null) return { answer: contract, via: 'contract' };
   const fallback = lastMatch(stdout, FALLBACK_LINE);
-  return fallback !== null ? { answer: fallback, via: 'fallback' } : { answer: null, via: null };
+  if (fallback !== null) return { answer: fallback, via: 'fallback' };
+  const reply = extractReplySection(stdout);
+  return reply !== null ? { answer: reply, via: 'reply' } : { answer: null, via: null };
 }
 
-/** 收口门：最终答案行已见（契约字面或备式标记，占位示例除外）且回合已收口——
- *  `你> ` 提示符再现 = 第 2 次（启动 1 次 + 答完 1 次）。用提示符计数门控而非
- *  见词即退：防模型在推理中引用格式措辞时提前截断回合。 */
+/** [回复] 段抽取：定位最后一个单独成行的 [回复] 标记，取其后正文到首个 `你> `
+ *  提示符行为止（流尾无提示符也认），去首尾空白。空段（标记后直接提示符）→ null。
+ *  一题一进程一回合——段即模型本轮最终话；标记在信息收集等阶段不会出现。 */
+export function extractReplySection(stdout: string): string | null {
+  const marks = [...stdout.matchAll(/^\[回复\][ \t]*$/gm)];
+  if (marks.length === 0) return null;
+  const last = marks[marks.length - 1];
+  const rest = stdout.slice(last.index! + last[0].length);
+  const end = /^你> ?$/m.exec(rest);
+  const body = (end ? rest.slice(0, end.index) : rest).trim();
+  return body || null;
+}
+
+/** 收口门：`你> ` 提示符再现 = 第 2 次（启动 1 次 + 答完 1 次）即回合收口——
+ *  产品侧控制权回 shell，回合内不会再有新产出。收口后有无答案由 pickFinalAnswer
+ *  分流（契约/备式/回复段抽出 → ok；生成失败等形态无答案 → 及时记 no-answer 收
+ *  场，不再空等杀树超时——实跑曾 9 题空等约 16 小时）。 */
 export function turnClosed(stdout: string): boolean {
-  return pickFinalAnswer(stdout).answer !== null && (stdout.match(/^你> /gm) ?? []).length >= 2;
+  return (stdout.match(/^你> /gm) ?? []).length >= 2;
 }
 
 /** stdout 里 ask_user 等待提示符（pipe 传输 ASK_PROMPT「答> 」）的出现次数——每现
@@ -166,9 +183,10 @@ export const ASK_STEER_LINE =
 /** E 臂题面 = basePrompt 折单行（+ 臂附加行，见 E_ARMS）。pipe 传输一行一回合
  *  （PipeTransport deliver 逐行成 turn）——多行题面会被拆成多回合、后续行还会被
  *  ask_user 当答案截走（冒烟实测）；内容与 mem 侧四臂同源（basePrompt 折叠，
- *  仅空白形态差异）。 */
+ *  仅空白形态差异）。臂附加行经 preContract 插在契约段之前——契约示例行保持
+ *  题面收尾，不与后续指令粘连成句。 */
 export function ePromptOneline(q: PackQuestion, suffix = ''): string {
-  return basePrompt(q).split('\n').map(l => l.trim()).filter(Boolean).join(' ') + suffix;
+  return basePrompt(q, suffix).split('\n').map(l => l.trim()).filter(Boolean).join(' ');
 }
 
 /** 单题答题：spawn exo（pipe）→ 题面单行喂 stdin（**保持开**）→ 流式监听 stdout：
@@ -247,7 +265,7 @@ async function answerOne(
       resolve({
         qid: q.id, arm, context: contextId, exitCode, timedOut,
         durationMs: Date.now() - t0, answer,
-        ...(picked.via === 'fallback' ? { answerVia: 'fallback' as const } : {}),
+        ...(picked.via && picked.via !== 'contract' ? { answerVia: picked.via } : {}),
         prompt, stdoutFile: path.relative(benchRoot, stdoutFile), at: new Date().toISOString(),
         quotaHit: quotaHit || undefined,
         quotaLine,
