@@ -85,6 +85,20 @@ FINAL_ANSWER: <your answer>
 pg_restore → 起实例。全表指纹（逐表 count + 全行 md5，时间衰减活字段屏蔽）保证 restore 后
 库态 ≠ 快照即拒跑——**每臂前 restore** 是跨臂污染控制的第一重。
 
+## 重跑与清理（对话粒度）
+
+换对话新跑**不动库**（每题独立 context，互不串）；**重跑同一对话**才清理，且只清它自己：
+
+- **库**：按对话键删行——context 树锚定前缀 `/root/bench-<dataset>-<conv-id>-%`（无前导
+  通配，可走索引；或先取该对话 context id 全集再 `IN` 等值删挂靠表）。对话键后只接
+  `-qa<N>`（题 project 节点），其子节点（回放 session、答题 context）全在前缀内，尾部连
+  字符保证不误伤 `conv-260` 类同头对话。清前清后按对话分组盘点行数：目标对话归零、
+  其余对话不变。
+- **跑批产物**：重跑时 `output/<dataset>/chain/` 下 form / qa 整目录清掉重建（进度账本随
+  目录消失，天然重置）。
+- **报告**：`output/<dataset>/report/`（readout 自动拷贝总报告 + 判分 sample，日期戳命名）
+  ——与跑批产物分离，清 chain 不连报告一起清；跨对话报告累积常驻。
+
 ## 判分
 
 双轨一次跑两份（`lmg/judge-qa.ts`），判分模型钉进产物：
